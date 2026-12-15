@@ -24,6 +24,7 @@
 #include <QJsonObject>
 #include <QSettings>
 #include <QUrl>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QDateTime>
 #include <QStringList>
@@ -254,6 +255,7 @@ private:
     QPushButton *sshTestButton_{};
     QPushButton *sshRunButton_{};
     bool sshBusy_ = false;
+    bool urlSshBusy_ = false;
     QLineEdit *kodidlpUrl_{};
     QLineEdit *iptvUrl_{};
     QTextEdit *urlInfo_{};
@@ -443,47 +445,9 @@ private:
         urlInfo_->setPlaceholderText(QStringLiteral("Здесь появится информация о URL и результате запуска"));
         urlLayout->addWidget(urlInfo_, 1);
 
-        auto playUrl = [this](QLineEdit *edit) {
-            const QString url = edit->text().trimmed();
-            if (url.isEmpty()) {
-                setStatus(QStringLiteral("Введите URL"), "#ffbd69");
-                return;
-            }
-            const QUrl parsed(url);
-            if (!parsed.isValid() || (parsed.scheme() != QStringLiteral("http") &&
-                                      parsed.scheme() != QStringLiteral("https") &&
-                                      parsed.scheme() != QStringLiteral("rtsp") &&
-                                      parsed.scheme() != QStringLiteral("udp") &&
-                                      parsed.scheme() != QStringLiteral("rtmp"))) {
-                setStatus(QStringLiteral("Неверный URL или неподдерживаемая схема"), "#ff7777");
-                urlInfo_->setPlainText(QStringLiteral("Проверьте адрес: ") + url);
-                return;
-            }
-            urlInfo_->setPlainText(QStringLiteral("Отправка URL в Kodi…\n") + url);
-            call(QStringLiteral("Player.Open"),
-                 {{"item", QJsonObject{{"file", url}}}},
-                 [this, url](const QJsonObject &) {
-                    urlInfo_->setPlainText(QStringLiteral("Kodi принял URL:\n") + url);
-                 });
-        };
-        connect(runKodidlp, &QPushButton::clicked, this, [playUrl, this] {
-            playUrl(kodidlpUrl_);
-        });
-        connect(runIptv, &QPushButton::clicked, this, [playUrl, this] {
-            playUrl(iptvUrl_);
-        });
-        connect(urlInfoButton, &QPushButton::clicked, this, [this] {
-            const QString url = kodidlpUrl_->text().trimmed();
-            if (url.isEmpty()) {
-                urlInfo_->setPlainText(QStringLiteral("Поле kodidlp пустое."));
-                return;
-            }
-            const QUrl parsed(url);
-            urlInfo_->setPlainText(
-                QStringLiteral("URL: %1\nСхема: %2\nХост: %3\nПуть: %4\n\n"
-                               "Кнопка run передаёт этот адрес в Kodi через Player.Open.")
-                    .arg(url, parsed.scheme(), parsed.host(), parsed.path()));
-        });
+        connect(runKodidlp, &QPushButton::clicked, this, [this] { runKodidlp(); });
+        connect(runIptv, &QPushButton::clicked, this, [this] { runEchoPlaylist(); });
+        connect(urlInfoButton, &QPushButton::clicked, this, [this] { showStreamlinkInfo(); });
         connect(clearUrls, &QPushButton::clicked, this, [this] {
             kodidlpUrl_->clear();
             iptvUrl_->clear();
@@ -492,6 +456,276 @@ private:
 
         tabs->addTab(urlPage, QStringLiteral("URL"));
         setCentralWidget(tabs);
+    }
+
+
+    static QString shellQuote(QString value) {
+        value.replace(QStringLiteral("'"), QStringLiteral("'\\''"));
+        return QStringLiteral("'") + value + QStringLiteral("'");
+    }
+
+    QString normalizedKodidlpUrl() const {
+        const QString input = kodidlpUrl_->text().trimmed();
+        static const QRegularExpression vksportRe(
+            QStringLiteral("^https://vksport\\.vkvideo\\.ru/(?:live|video)-(\\d+_\\d+)(?:\\?.*)?$"));
+        const auto match = vksportRe.match(input);
+        return match.hasMatch()
+            ? QStringLiteral("https://vk.ru/video-") + match.captured(1)
+            : input;
+    }
+
+    void runUrlSsh(const QString &command, std::function<void(const SshResult &)> done) {
+        if (urlSshBusy_) {
+            urlInfo_->append(QStringLiteral("[Дождитесь завершения предыдущей SSH-команды]"));
+            return;
+        }
+        const QString host = sshHost_->text().trimmed();
+        const QString user = sshUser_->text().trimmed();
+        const QString password = sshPassword_->text();
+        const int port = sshPort_->value();
+        if (host.isEmpty() || user.isEmpty() || password.isEmpty()) {
+            urlInfo_->append(QStringLiteral("[Для URL-функций заполните адрес, пользователя и пароль в разделе SSH]"));
+            return;
+        }
+
+        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+        settings.setValue(QStringLiteral("ssh/host"), host);
+        settings.setValue(QStringLiteral("ssh/port"), port);
+        settings.setValue(QStringLiteral("ssh/user"), user);
+        settings.sync();
+        const QString fingerprintKey = sshFingerprintKey();
+        const QString expectedFingerprint = settings.value(fingerprintKey).toString();
+        urlSshBusy_ = true;
+        urlInfo_->append(QStringLiteral("[SSH: ") + host + QStringLiteral("]"));
+
+        QPointer<KodiRemote> safeThis(this);
+        QThread *worker = QThread::create([safeThis, host, user, password, port, command,
+                                           expectedFingerprint, fingerprintKey, done] {
+            const SshResult result = executeSsh(host, port, user, password,
+                                                expectedFingerprint, command);
+            if (!safeThis)
+                return;
+            QMetaObject::invokeMethod(safeThis, [safeThis, result, command, fingerprintKey, done] {
+                if (!safeThis)
+                    return;
+                safeThis->urlSshBusy_ = false;
+                if (result.needsTrust) {
+                    const QString prompt = QStringLiteral(
+                        "Новый SSH host key:\n\n%1\n\nСверьте fingerprint с сервером и подтвердите доверие.")
+                        .arg(result.fingerprint);
+                    if (QMessageBox::question(safeThis, QStringLiteral("Проверка SSH host key"), prompt)
+                        == QMessageBox::Yes) {
+                        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+                        settings.setValue(fingerprintKey, result.fingerprint);
+                        settings.sync();
+                        safeThis->runUrlSsh(command, done);
+                    } else {
+                        safeThis->urlInfo_->append(QStringLiteral("[SSH-подключение отменено: host key не принят]"));
+                    }
+                    return;
+                }
+                done(result);
+            }, Qt::QueuedConnection);
+        });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        worker->start();
+    }
+
+    QString streamlinkCommand(const QStringList &arguments) const {
+        QStringList quoted;
+        for (const QString &argument : arguments)
+            quoted.append(shellQuote(argument));
+        return QStringLiteral("SL=\"$(command -v streamlink 2>/dev/null || printf '%s' \"$HOME/.local/bin/streamlink\")\"; "
+                              "test -x \"$SL\" || { echo 'Streamlink не найден на Kodi-сервере'; exit 127; }; "
+                              "\"$SL\" ") + quoted.join(QLatin1Char(' '));
+    }
+
+    void showStreamlinkInfo() {
+        const QString input = normalizedKodidlpUrl();
+        if (input.isEmpty()) {
+            urlInfo_->setPlainText(QStringLiteral("[Введите URL для Streamlink]"));
+            return;
+        }
+        urlInfo_->setPlainText(QStringLiteral("[Получение информации Streamlink...]\n") + input);
+        runUrlSsh(streamlinkCommand({input}), [this](const SshResult &result) {
+            if (!result.ok || result.exitCode != 0) {
+                urlInfo_->append(QStringLiteral("[Ошибка Streamlink: %1]\n%2")
+                                     .arg(result.error, result.output));
+                return;
+            }
+            urlInfo_->append(result.output.trimmed());
+        });
+    }
+
+    void runKodidlp() {
+        const QString input = normalizedKodidlpUrl();
+        if (input.isEmpty()) {
+            urlInfo_->append(QStringLiteral("[Введите URL для kodidlp]"));
+            return;
+        }
+        const QUrl parsed(input);
+        if (!parsed.isValid() || parsed.host().isEmpty() ||
+            (parsed.scheme() != QStringLiteral("http") &&
+             parsed.scheme() != QStringLiteral("https"))) {
+            urlInfo_->append(QStringLiteral("[Некорректный URL: ") + input + QStringLiteral("]"));
+            return;
+        }
+
+        urlInfo_->clear();
+        urlInfo_->append(QStringLiteral("[Проверка IPTV Simple Client...]"));
+        call(QStringLiteral("Addons.GetAddonDetails"),
+             {{"addonid", QStringLiteral("pvr.iptvsimple")},
+              {"properties", QJsonArray{QStringLiteral("name"), QStringLiteral("enabled"), QStringLiteral("version")}}},
+             [this, input](const QJsonObject &response) {
+            const QJsonObject addon = response.value(QStringLiteral("result")).toObject()
+                                          .value(QStringLiteral("addon")).toObject();
+            if (addon.isEmpty() || !addon.value(QStringLiteral("enabled")).toBool(false)) {
+                urlInfo_->append(QStringLiteral("[IPTV Simple Client не установлен или выключен. Запуск отменён.]"));
+                return;
+            }
+            urlInfo_->append(QStringLiteral("[IPTV Simple Client включён]"));
+            urlInfo_->append(QStringLiteral("[Получение доступных качеств Streamlink...]"));
+            runUrlSsh(streamlinkCommand({input}), [this, input](const SshResult &probe) {
+                if (!probe.ok || probe.exitCode != 0) {
+                    urlInfo_->append(QStringLiteral("[Streamlink завершился с ошибкой]\n") + probe.output + probe.error);
+                    return;
+                }
+                static const QRegularExpression streamsRe(
+                    QStringLiteral("Available streams:\\s*([^\\r\\n]+)"));
+                const auto match = streamsRe.match(probe.output);
+                QString quality = QStringLiteral("best");
+                if (match.hasMatch()) {
+                    const QStringList streams = match.captured(1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                    if (streams.size() >= 3)
+                        quality = streams.at(2).trimmed();
+                    else if (!streams.isEmpty())
+                        quality = streams.last().trimmed();
+                }
+                urlInfo_->append(QStringLiteral("[Выбрано качество: %1]").arg(quality));
+                QString resolveCommand = streamlinkCommand(
+                    {QStringLiteral("--stream-url"), input, quality});
+                resolveCommand += QStringLiteral(" 2>/dev/null");
+                runUrlSsh(resolveCommand, [this](const SshResult &resolved) {
+                    const QString streamUrl = resolved.output.trimmed();
+                    if (!resolved.ok || resolved.exitCode != 0 ||
+                        !(streamUrl.startsWith(QStringLiteral("http://")) ||
+                          streamUrl.startsWith(QStringLiteral("https://")))) {
+                        urlInfo_->append(QStringLiteral("[Streamlink не смог получить прямой URL потока]\n")
+                                         + resolved.output + resolved.error);
+                        return;
+                    }
+                    urlInfo_->append(QStringLiteral("[Поток получен. Остановка плеера Kodi...]"));
+                    call(QStringLiteral("Player.Stop"), {{"playerid", 1}},
+                         [this, streamUrl](const QJsonObject &) {
+                        QTimer::singleShot(3000, this, [this, streamUrl] {
+                            const QString playlistLine = streamUrl +
+                                QStringLiteral("|user-agent=Mozilla/5.0 (X11; FreeBSD amd64; rv:77.0) "
+                                               "Gecko/20100101 Firefox/77.0\n");
+                            const QString command =
+                                QStringLiteral("mkdir -p \"$HOME/kodigui\" && printf '%s' %1 > /var/www/html/list.m3u")
+                                    .arg(shellQuote(playlistLine));
+                            urlInfo_->append(QStringLiteral("[Загрузка временного IPTV-плейлиста...]"));
+                            runUrlSsh(command, [this](const SshResult &uploaded) {
+                                if (!uploaded.ok || uploaded.exitCode != 0) {
+                                    urlInfo_->append(QStringLiteral("[Ошибка записи /var/www/html/list.m3u]\n")
+                                                     + uploaded.output + uploaded.error);
+                                    return;
+                                }
+                                call(QStringLiteral("Addons.SetAddonEnabled"),
+                                     {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", false}},
+                                     [this](const QJsonObject &) {
+                                    call(QStringLiteral("Addons.SetAddonEnabled"),
+                                         {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", true}},
+                                         [this](const QJsonObject &) {
+                                        urlInfo_->append(QStringLiteral("[IPTV Simple Client перезапущен; ожидание обновления плейлиста...]"));
+                                        QTimer::singleShot(3000, this, [this] {
+                                            call(QStringLiteral("Player.Open"),
+                                                 {{"item", QJsonObject{{"channelid", 1}}}},
+                                                 [this](const QJsonObject &) {
+                                                urlInfo_->append(QStringLiteral("[KODIDLP завершён: плейлист загружен, канал 1 открыт]"));
+                                            });
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    void runEchoPlaylist() {
+        const QString input = iptvUrl_->text().trimmed();
+        if (input.isEmpty()) {
+            urlInfo_->setPlainText(QStringLiteral("[Введите URL для echoplaylist]"));
+            return;
+        }
+        const QUrl parsed(input);
+        if (!parsed.isValid() || parsed.host().isEmpty() ||
+            (parsed.scheme() != QStringLiteral("http") &&
+             parsed.scheme() != QStringLiteral("https") &&
+             parsed.scheme() != QStringLiteral("rtsp") &&
+             parsed.scheme() != QStringLiteral("udp") &&
+             parsed.scheme() != QStringLiteral("rtmp"))) {
+            urlInfo_->append(QStringLiteral("[Некорректный URL: ") + input + QStringLiteral("]"));
+            return;
+        }
+        const QString playlist = QStringLiteral("#EXTM3U\n#EXTINF:-1,My Channel Name\n") + input + QLatin1Char('\n');
+        const QString command = QStringLiteral("printf '%s' %1 > /var/www/html/list.m3u")
+                                    .arg(shellQuote(playlist));
+        urlInfo_->setPlainText(QStringLiteral("[Остановка плеера Kodi...]"));
+        call(QStringLiteral("Player.Stop"), {{"playerid", 1}}, [this, command] {
+            urlInfo_->append(QStringLiteral("[Запись list.m3u на Kodi-сервер...]"));
+            runUrlSsh(command, [this](const SshResult &uploaded) {
+                if (!uploaded.ok || uploaded.exitCode != 0) {
+                    urlInfo_->append(QStringLiteral("[Не удалось записать плейлист]\n") +
+                                     uploaded.output + uploaded.error);
+                    return;
+                }
+                call(QStringLiteral("Addons.SetAddonEnabled"),
+                     {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", true}},
+                     [this] {
+                    call(QStringLiteral("PVR.Scan"), {}, [this] {
+                        auto poll = std::make_shared<std::function<void(int)>>();
+                        *poll = [this, poll](int remaining) {
+                            call(QStringLiteral("PVR.GetChannelGroups"), {},
+                                 [this, poll, remaining](const QJsonObject &groupsResponse) {
+                                const QJsonArray groups = groupsResponse.value(QStringLiteral("result")).toObject()
+                                                              .value(QStringLiteral("channelgroups")).toArray();
+                                if (groups.isEmpty()) {
+                                    if (remaining > 1)
+                                        QTimer::singleShot(1000, this, [poll, remaining] { (*poll)(remaining - 1); });
+                                    else {
+                                        urlInfo_->append(QStringLiteral("[Каналы не появились; пробую открыть channelid=1]"));
+                                        call(QStringLiteral("Player.Open"),
+                                             {{"item", QJsonObject{{"channelid", 1}}}});
+                                    }
+                                    return;
+                                }
+                                const QString groupId = groups.first().toObject()
+                                                            .value(QStringLiteral("channelgroupid")).toString();
+                                call(QStringLiteral("PVR.GetChannels"),
+                                     {{"channelgroupid", groupId},
+                                      {"properties", QJsonArray{QStringLiteral("channelnumber"), QStringLiteral("label")}}},
+                                     [this](const QJsonObject &channelsResponse) {
+                                    const QJsonArray channels = channelsResponse.value(QStringLiteral("result")).toObject()
+                                                                    .value(QStringLiteral("channels")).toArray();
+                                    const int channelId = channels.isEmpty()
+                                        ? 1 : channels.first().toObject().value(QStringLiteral("channelid")).toInt(1);
+                                    call(QStringLiteral("Player.Open"),
+                                         {{"item", QJsonObject{{"channelid", channelId}}}},
+                                         [this](const QJsonObject &) {
+                                        urlInfo_->append(QStringLiteral("[ECHOPLAYLIST: PVR-канал открыт]"));
+                                    });
+                                });
+                            });
+                        };
+                        (*poll)(3);
+                    });
+                });
+            });
+        });
     }
 
     QString sshFingerprintKey() const {
