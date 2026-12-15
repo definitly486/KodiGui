@@ -1926,14 +1926,15 @@ void MainWindow::on_showStreamlinkInfoButton_clicked()
 
 QString MainWindow::currentKodidlpUrl()
 {
-     QString input = ui->kodidlpUrlEdit->text();
+     QString input = ui->kodidlpUrlEdit->text().trimmed();
 
+     // VK Sport live/video links may contain playlist parameters.
+     // Convert them to the canonical vk.ru/video- URL without query parameters.
      static const QRegularExpression vksportRe(
-         "^https://vksport\\.vkvideo\\.ru/(?:live|video)-(\\d+_\\d+)$");
+         "^https://vksport\\.vkvideo\\.ru/(?:live|video)-(\\d+_\\d+)(?:\\?.*)?$");
      QRegularExpressionMatch match = vksportRe.match(input);
-     if (match.hasMatch()) {
-         input = "https://vk.ru/video-" + match.captured(1);
-     }
+     if (match.hasMatch())
+         return "https://vk.ru/video-" + match.captured(1);
 
      return input;
 }
