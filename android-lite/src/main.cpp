@@ -675,7 +675,7 @@ private:
         const QString command = QStringLiteral("printf '%s' %1 > /var/www/html/list.m3u")
                                     .arg(shellQuote(playlist));
         urlInfo_->setPlainText(QStringLiteral("[Остановка плеера Kodi...]"));
-        call(QStringLiteral("Player.Stop"), {{"playerid", 1}}, [this, command] {
+        call(QStringLiteral("Player.Stop"), {{"playerid", 1}}, [this, command](const QJsonObject &) {
             urlInfo_->append(QStringLiteral("[Запись list.m3u на Kodi-сервер...]"));
             runUrlSsh(command, [this](const SshResult &uploaded) {
                 if (!uploaded.ok || uploaded.exitCode != 0) {
