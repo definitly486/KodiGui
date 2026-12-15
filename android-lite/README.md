@@ -27,7 +27,7 @@
 
 GitHub Actions workflow: `.github/workflows/android-debug.yml`.
 
-Workflow собирает Debug APK для `arm64-v8a` (Android 8.0+, API 26) и публикует его как artifact `KodiGui-android-arm64-debug.apk`. Запуск: Actions → Android Debug APK → Run workflow.
+Workflow собирает Debug APK для `arm64-v8a` (Android 9+, API 28) и публикует его как artifact `KodiGui-android-arm64-debug.apk`. Запуск: Actions → Android Debug APK → Run workflow.
 
 ## Пока не перенесено
 
