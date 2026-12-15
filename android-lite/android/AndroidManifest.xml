@@ -10,6 +10,12 @@
         android:allowBackup="false"
         android:supportsRtl="true">
         <activity
+            android:name="org.definitly486.kodigui.BrowserActivity"
+            android:label="KodiGui Browser"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:screenOrientation="unspecified" />
+        <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc"
             android:launchMode="singleTop"
