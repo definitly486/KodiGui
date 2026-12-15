@@ -2,6 +2,8 @@ package org.definitly486.kodigui;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -36,6 +38,8 @@ public final class BrowserActivity extends Activity {
     private FrameLayout webContainer;
     private EditText address;
     private TextView drmStatus;
+    private TextView captureStatus;
+    private volatile String capturedMediaUrl = "";
     private int activeTab = -1;
 
     private static final class Tab {
@@ -50,12 +54,19 @@ public final class BrowserActivity extends Activity {
         context.startActivity(intent);
     }
 
+    public static void openMatchTv(Context context) {
+        Intent intent = new Intent(context, BrowserActivity.class);
+        intent.putExtra("initial_url", "https://matchtv.ru/on-air");
+        context.startActivity(intent);
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(18, 24, 35));
         getWindow().setNavigationBarColor(Color.rgb(18, 24, 35));
         buildUi();
-        addTab(OKKO_URL);
+        String initialUrl = getIntent().getStringExtra("initial_url");
+        addTab(initialUrl == null || initialUrl.isEmpty() ? OKKO_URL : initialUrl);
     }
 
     private int dp(float value) {
@@ -128,14 +139,20 @@ public final class BrowserActivity extends Activity {
         bottom.setPadding(dp(6), dp(5), dp(6), dp(5));
         TextView okko = textButton("Okko");
         TextView drm = textButton("Проверить DRM");
+        TextView copyStream = textButton("URL потока");
+        captureStatus = new TextView(this);
+        captureStatus.setText("Поток: не найден");
+        captureStatus.setTextColor(Color.LTGRAY);
+        captureStatus.setTextSize(10);
         drmStatus = new TextView(this);
         drmStatus.setText("DRM: не проверен");
         drmStatus.setTextColor(Color.LTGRAY);
         drmStatus.setTextSize(11);
         drmStatus.setGravity(Gravity.CENTER_VERTICAL);
         bottom.addView(okko, new LinearLayout.LayoutParams(dp(72), dp(42)));
-        bottom.addView(drm, new LinearLayout.LayoutParams(dp(132), dp(42)));
-        bottom.addView(drmStatus, new LinearLayout.LayoutParams(0, dp(42), 1));
+        bottom.addView(drm, new LinearLayout.LayoutParams(dp(112), dp(42)));
+        bottom.addView(copyStream, new LinearLayout.LayoutParams(dp(104), dp(42)));
+        bottom.addView(captureStatus, new LinearLayout.LayoutParams(0, dp(42), 1));
         root.addView(bottom);
         setContentView(root);
 
@@ -151,6 +168,7 @@ public final class BrowserActivity extends Activity {
         });
         okko.setOnClickListener(v -> navigate(OKKO_URL));
         drm.setOnClickListener(v -> checkWidevine());
+        copyStream.setOnClickListener(v -> copyCapturedMediaUrl());
     }
 
     private WebView currentWebView() {
@@ -177,6 +195,14 @@ public final class BrowserActivity extends Activity {
         Tab tab = new Tab(web);
         tabs.add(tab);
         web.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                captureMediaUrl(request.getUrl().toString());
+                return super.shouldInterceptRequest(view, request);
+            }
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                captureMediaUrl(url);
+                return super.shouldInterceptRequest(view, url);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return handleUrl(request.getUrl().toString());
             }
@@ -217,6 +243,32 @@ public final class BrowserActivity extends Activity {
         web.setVisibility(View.GONE);
         selectTab(tabs.size() - 1);
         web.loadUrl(url);
+    }
+
+
+    private void captureMediaUrl(String raw) {
+        if (raw == null) return;
+        String lower = raw.toLowerCase(Locale.ROOT);
+        String path = Uri.parse(raw).getPath();
+        if (path == null) path = "";
+        String p = path.toLowerCase(Locale.ROOT);
+        if (!(p.endsWith(".m3u8") || p.endsWith(".mpd") ||
+              p.contains("playlist.m3u") || p.endsWith(".ism/manifest"))) return;
+        capturedMediaUrl = raw;
+        runOnUiThread(() -> {
+            if (captureStatus != null) captureStatus.setText("Поток найден • нажмите URL потока");
+        });
+    }
+
+    private void copyCapturedMediaUrl() {
+        String value = capturedMediaUrl;
+        if (value == null || value.isEmpty()) {
+            Toast.makeText(this, "URL потока Match ТВ пока не найден", Toast.LENGTH_LONG).show();
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("Match TV stream URL", value));
+        Toast.makeText(this, "URL потока скопирован. Вернитесь в KodiGui и вставьте его.", Toast.LENGTH_LONG).show();
     }
 
     private boolean handleUrl(String raw) {
