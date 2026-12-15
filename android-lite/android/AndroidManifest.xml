@@ -12,6 +12,7 @@
         <activity
             android:name="org.definitly486.kodigui.BrowserActivity"
             android:label="KodiGui Browser"
+            android:theme="@android:style/Theme.Material.NoActionBar"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="unspecified" />
