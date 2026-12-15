@@ -487,14 +487,14 @@ private:
         auto *matchTvIptv = new QGroupBox(QStringLiteral("IPTV Simple Client"));
         auto *matchTvIptvLayout = new QVBoxLayout(matchTvIptv);
         auto *playMatchTvIptvButton = new QPushButton(QStringLiteral("Запустить поток через IPTV"));
-        playMatchTvIptv->setObjectName("primary");
+        playMatchTvIptvButton->setObjectName("primary");
         matchTvIptvLayout->addWidget(playMatchTvIptvButton);
         matchTvLayout->addWidget(matchTvIptv);
 
         auto *matchTvStreamlink = new QGroupBox(QStringLiteral("Streamlink → match.mp4"));
         auto *matchTvStreamlinkLayout = new QGridLayout(matchTvStreamlink);
         auto *startMatchTvStreamlinkButton = new QPushButton(QStringLiteral("Скачать / записать"));
-        startMatchTvStreamlink->setObjectName("primary");
+        startMatchTvStreamlinkButton->setObjectName("primary");
         auto *stopMatchTvStreamlinkButton = new QPushButton(QStringLiteral("Остановить Streamlink"));
         auto *playMatchTvFileButton = new QPushButton(QStringLiteral("Открыть match.mp4 в Kodi"));
         matchTvStreamlinkLayout->addWidget(startMatchTvStreamlinkButton, 0, 0);
@@ -505,7 +505,7 @@ private:
         auto *matchTvSchedule = new QGroupBox(QStringLiteral("Матч сейчас"));
         auto *matchTvScheduleLayout = new QVBoxLayout(matchTvSchedule);
         auto *refreshMatchTvScheduleButton = new QPushButton(QStringLiteral("Получить текущую и ближайшие программы"));
-        matchTvScheduleLayout->addWidget(refreshMatchTvSchedule);
+        matchTvScheduleLayout->addWidget(refreshMatchTvScheduleButton);
         matchTvLayout->addWidget(matchTvSchedule);
 
         matchTvInfo_ = new QTextEdit;
