@@ -25,6 +25,9 @@
 #include <QStringList>
 #include <QScrollArea>
 #include <QByteArray>
+#include <QFont>
+#include <QFrame>
+#include <functional>
 
 class KodiRemote final : public QMainWindow {
     Q_OBJECT
@@ -158,7 +161,7 @@ private:
         if(host_->text().trimmed().isEmpty()){setStatus(QStringLiteral("Укажи адрес Kodi"),"#ffbd69");return;}
         QJsonObject payload{{"jsonrpc","2.0"},{"id",requestId_++},{"method",method}};
         if(!params.isEmpty()) payload.insert("params",params);
-        QNetworkRequest req(endpoint()); req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+        QNetworkRequest req(endpoint()); req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json"); req.setTransferTimeout(8000);
         if(!user_->text().isEmpty()) {
             const QByteArray credentials=(user_->text()+":"+password_->text()).toUtf8().toBase64();
             req.setRawHeader("Authorization","Basic "+credentials);
