@@ -29,7 +29,7 @@ set(MBEDTLS_VERSION "3.6.2")
 
 # libssh2 exports its static target; include the static crypto dependency in
 # the same export set so CMake can generate libssh2-targets.cmake.
-install(TARGETS mbedcrypto EXPORT libssh2-targets)
+install(TARGETS mbedcrypto everest p256m EXPORT libssh2-targets)
 
 set(CRYPTO_BACKEND "mbedTLS" CACHE STRING "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
