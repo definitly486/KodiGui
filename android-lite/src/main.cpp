@@ -108,7 +108,13 @@ static SshResult executeSsh(const QString &host, int port, const QString &user,
     libssh2_session_set_timeout(session, 10000);
     if (libssh2_session_handshake(session, sock) != 0) {
         result.error = QStringLiteral("SSH handshake не выполнен: ") +
-                       QString::fromUtf8(libssh2_session_last_error(session, nullptr, nullptr, 0));
+                       [&session]() {
+                           char *message = nullptr;
+                           int messageLength = 0;
+                           libssh2_session_last_error(session, &message, &messageLength, 0);
+                           return message ? QString::fromUtf8(message, messageLength)
+                                          : QStringLiteral("неизвестная ошибка libssh2");
+                       }();
         libssh2_session_free(session);
         ::close(sock);
         return result;
@@ -146,7 +152,13 @@ static SshResult executeSsh(const QString &host, int port, const QString &user,
     const QByteArray passwordBytes = password.toUtf8();
     if (libssh2_userauth_password(session, userBytes.constData(), passwordBytes.constData()) != 0) {
         result.error = QStringLiteral("SSH-аутентификация не пройдена: ") +
-                       QString::fromUtf8(libssh2_session_last_error(session, nullptr, nullptr, 0));
+                       [&session]() {
+                           char *message = nullptr;
+                           int messageLength = 0;
+                           libssh2_session_last_error(session, &message, &messageLength, 0);
+                           return message ? QString::fromUtf8(message, messageLength)
+                                          : QStringLiteral("неизвестная ошибка libssh2");
+                       }();
         libssh2_session_disconnect(session, "authentication failed");
         libssh2_session_free(session);
         ::close(sock);
