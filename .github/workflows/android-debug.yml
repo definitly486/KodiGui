@@ -57,10 +57,16 @@ jobs:
           source "$RUNNER_TEMP/aqt-venv/bin/activate"
           python -m pip install --upgrade pip
           python -m pip install "aqtinstall==3.3.*"
-          # Qt 6.8 uses the linux_gcc_64 architecture name for desktop host tools.
+          # Locate androiddeployqt in the host Qt installation; aqt may use gcc_64
+          # as the on-disk directory even when the architecture is requested as linux_gcc_64.
           aqt install-qt linux desktop 6.8.3 linux_gcc_64 --outputdir "$GITHUB_WORKSPACE/Qt"
-          test -x "$GITHUB_WORKSPACE/Qt/6.8.3/linux_gcc_64/bin/androiddeployqt"
-          echo "QT_HOST_TOOLS=$GITHUB_WORKSPACE/Qt/6.8.3/linux_gcc_64/bin" >> "$GITHUB_ENV"
+          DEPLOY_TOOL="$(find "$GITHUB_WORKSPACE/Qt/6.8.3" -type f -name androiddeployqt -perm -u+x -print -quit)"
+          if [ -z "$DEPLOY_TOOL" ]; then
+            echo "androiddeployqt was not found in the Qt host installation"
+            find "$GITHUB_WORKSPACE/Qt/6.8.3" -maxdepth 4 -type f -name 'androiddeployqt' -print
+            exit 1
+          fi
+          echo "QT_HOST_TOOLS=$(dirname "$DEPLOY_TOOL")" >> "$GITHUB_ENV"
 
       - name: Configure Android Debug build
         run: |
