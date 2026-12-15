@@ -27,7 +27,176 @@
 #include <QByteArray>
 #include <QFont>
 #include <QFrame>
+#include <QTextEdit>
+#include <QThread>
+#include <QPointer>
+#include <QFile>
+#include <QDir>
+#include <QStandardPaths>
 #include <functional>
+#include <mutex>
+#include <cstring>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <libssh2.h>
+
+
+
+struct SshResult {
+    bool ok = false;
+    bool needsTrust = false;
+    QString fingerprint;
+    QString output;
+    QString error;
+    int exitCode = -1;
+};
+
+static SshResult executeSsh(const QString &host, int port, const QString &user,
+                            const QString &password, const QString &expectedFingerprint,
+                            const QString &command)
+{
+    SshResult result;
+    static std::once_flag initFlag;
+    static int initStatus = LIBSSH2_ERROR_INVAL;
+    std::call_once(initFlag, [] { initStatus = libssh2_init(0); });
+    if (initStatus != 0) {
+        result.error = QStringLiteral("Не удалось инициализировать libssh2");
+        return result;
+    }
+
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *addresses = nullptr;
+    const QByteArray hostBytes = host.toUtf8();
+    const QByteArray portBytes = QByteArray::number(port);
+    const int lookup = getaddrinfo(hostBytes.constData(), portBytes.constData(), &hints, &addresses);
+    if (lookup != 0) {
+        result.error = QStringLiteral("Не удалось разрешить адрес: ") + QString::fromLocal8Bit(gai_strerror(lookup));
+        return result;
+    }
+
+    int sock = -1;
+    for (addrinfo *addr = addresses; addr; addr = addr->ai_next) {
+        sock = ::socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
+        if (sock < 0)
+            continue;
+        timeval timeout{};
+        timeout.tv_sec = 8;
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+        if (::connect(sock, addr->ai_addr, addr->ai_addrlen) == 0)
+            break;
+        ::close(sock);
+        sock = -1;
+    }
+    freeaddrinfo(addresses);
+    if (sock < 0) {
+        result.error = QStringLiteral("Не удалось подключиться к ") + host + QStringLiteral(":") + QString::number(port);
+        return result;
+    }
+
+    LIBSSH2_SESSION *session = libssh2_session_init();
+    if (!session) {
+        ::close(sock);
+        result.error = QStringLiteral("Не удалось создать SSH-сессию");
+        return result;
+    }
+    libssh2_session_set_timeout(session, 10000);
+    if (libssh2_session_handshake(session, sock) != 0) {
+        result.error = QStringLiteral("SSH handshake не выполнен: ") +
+                       QString::fromUtf8(libssh2_session_last_error(session, nullptr, nullptr, 0));
+        libssh2_session_free(session);
+        ::close(sock);
+        return result;
+    }
+
+    const char *hash = libssh2_hostkey_hash(session, LIBSSH2_HOSTKEY_HASH_SHA256);
+    if (!hash) {
+        result.error = QStringLiteral("Сервер не предоставил SSH fingerprint");
+        libssh2_session_disconnect(session, "disconnect");
+        libssh2_session_free(session);
+        ::close(sock);
+        return result;
+    }
+    result.fingerprint = QStringLiteral("SHA256:") +
+        QString::fromLatin1(QByteArray(hash, 32).toBase64(QByteArray::Base64Encoding |
+                                                          QByteArray::OmitTrailingEquals));
+
+    if (expectedFingerprint.isEmpty()) {
+        result.needsTrust = true;
+        result.ok = true;
+        libssh2_session_disconnect(session, "host key checked");
+        libssh2_session_free(session);
+        ::close(sock);
+        return result;
+    }
+    if (result.fingerprint != expectedFingerprint) {
+        result.error = QStringLiteral("SSH fingerprint изменился! Подключение отклонено.");
+        libssh2_session_disconnect(session, "host key mismatch");
+        libssh2_session_free(session);
+        ::close(sock);
+        return result;
+    }
+
+    const QByteArray userBytes = user.toUtf8();
+    const QByteArray passwordBytes = password.toUtf8();
+    if (libssh2_userauth_password(session, userBytes.constData(), passwordBytes.constData()) != 0) {
+        result.error = QStringLiteral("SSH-аутентификация не пройдена: ") +
+                       QString::fromUtf8(libssh2_session_last_error(session, nullptr, nullptr, 0));
+        libssh2_session_disconnect(session, "authentication failed");
+        libssh2_session_free(session);
+        ::close(sock);
+        return result;
+    }
+
+    const QByteArray commandBytes = command.toUtf8();
+    LIBSSH2_CHANNEL *channel = libssh2_channel_open_session(session);
+    if (!channel) {
+        result.error = QStringLiteral("Не удалось открыть SSH channel");
+    } else if (libssh2_channel_exec(channel, commandBytes.constData()) != 0) {
+        result.error = QStringLiteral("Не удалось выполнить удалённую команду");
+    } else {
+        QByteArray output;
+        char buffer[4096];
+        for (;;) {
+            const ssize_t count = libssh2_channel_read(channel, buffer, sizeof(buffer));
+            if (count > 0) {
+                output.append(buffer, static_cast<int>(count));
+                continue;
+            }
+            if (count == LIBSSH2_ERROR_EAGAIN)
+                continue;
+            break;
+        }
+        for (;;) {
+            const ssize_t count = libssh2_channel_read_stderr(channel, buffer, sizeof(buffer));
+            if (count > 0) {
+                output.append(buffer, static_cast<int>(count));
+                continue;
+            }
+            if (count == LIBSSH2_ERROR_EAGAIN)
+                continue;
+            break;
+        }
+        libssh2_channel_wait_eof(channel);
+        result.exitCode = libssh2_channel_get_exit_status(channel);
+        result.output = QString::fromUtf8(output);
+        result.ok = true;
+    }
+
+    if (channel) {
+        libssh2_channel_close(channel);
+        libssh2_channel_free(channel);
+    }
+    libssh2_session_disconnect(session, "normal shutdown");
+    libssh2_session_free(session);
+    ::close(sock);
+    return result;
+}
 
 class KodiRemote final : public QMainWindow {
     Q_OBJECT
@@ -59,6 +228,15 @@ private:
     QLabel *nowPlaying_{};
     QSlider *volume_{};
     int requestId_ = 1;
+    QLineEdit *sshHost_{};
+    QSpinBox *sshPort_{};
+    QLineEdit *sshUser_{};
+    QLineEdit *sshPassword_{};
+    QLineEdit *sshCommand_{};
+    QTextEdit *sshOutput_{};
+    QPushButton *sshTestButton_{};
+    QPushButton *sshRunButton_{};
+    bool sshBusy_ = false;
 
     void buildUi() {
         auto *root = new QWidget;
@@ -140,6 +318,45 @@ private:
             if(QMessageBox::question(this,QStringLiteral("Выключить Kodi?"),QStringLiteral("Завершить работу Kodi?"))==QMessageBox::Yes)
                 call(QStringLiteral("System.Shutdown"));
         });
+
+        auto *sshBox = new QGroupBox(QStringLiteral("SSH-управление удалённым устройством"));
+        auto *sshLayout = new QVBoxLayout(sshBox);
+        auto *sshForm = new QFormLayout;
+        sshHost_ = new QLineEdit(QStringLiteral("192.168.8.45"));
+        sshPort_ = new QSpinBox; sshPort_->setRange(1, 65535); sshPort_->setValue(22);
+        sshUser_ = new QLineEdit(QStringLiteral("pi"));
+        sshPassword_ = new QLineEdit; sshPassword_->setEchoMode(QLineEdit::Password);
+        sshPassword_->setPlaceholderText(QStringLiteral("Пароль SSH"));
+        sshForm->addRow(QStringLiteral("Адрес:"), sshHost_);
+        sshForm->addRow(QStringLiteral("Порт:"), sshPort_);
+        sshForm->addRow(QStringLiteral("Пользователь:"), sshUser_);
+        sshForm->addRow(QStringLiteral("Пароль:"), sshPassword_);
+        sshLayout->addLayout(sshForm);
+        sshCommand_ = new QLineEdit(QStringLiteral("uname -a"));
+        sshCommand_->setPlaceholderText(QStringLiteral("Команда на удалённом устройстве"));
+        sshLayout->addWidget(sshCommand_);
+        auto *sshButtons = new QHBoxLayout;
+        sshTestButton_ = new QPushButton(QStringLiteral("Проверить SSH"));
+        sshRunButton_ = new QPushButton(QStringLiteral("Выполнить команду"));
+        sshRunButton_->setObjectName("primary");
+        sshButtons->addWidget(sshTestButton_);
+        sshButtons->addWidget(sshRunButton_);
+        sshLayout->addLayout(sshButtons);
+        sshOutput_ = new QTextEdit;
+        sshOutput_->setReadOnly(true);
+        sshOutput_->setPlaceholderText(QStringLiteral("Здесь появится ответ удалённой системы"));
+        sshOutput_->setMinimumHeight(110);
+        sshLayout->addWidget(sshOutput_);
+        auto *sshNote = new QLabel(QStringLiteral(
+            "Пароль не сохраняется. При первом подключении приложение покажет fingerprint сервера; "
+            "сверьте его с администратором и подтвердите доверие."));
+        sshNote->setWordWrap(true);
+        sshNote->setStyleSheet(QStringLiteral("color:#9aa8bb;font-size:12px;"));
+        sshLayout->addWidget(sshNote);
+        layout->addWidget(sshBox);
+        connect(sshTestButton_, &QPushButton::clicked, this, [this]{ runSshCommand(true); });
+        connect(sshRunButton_, &QPushButton::clicked, this, [this]{ runSshCommand(false); });
+
         layout->addStretch();
         auto *foot = new QLabel(QStringLiteral("Android Lite • управление через Kodi JSON-RPC"));
         foot->setStyleSheet(QStringLiteral("color:#7f8da3;font-size:12px;")); layout->addWidget(foot);
@@ -148,6 +365,81 @@ private:
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidget(root);
         setCentralWidget(scroll);
+    }
+
+    QString sshFingerprintKey() const {
+        const QByteArray encoded = sshHost_->text().trimmed().toUtf8().toBase64(QByteArray::Base64UrlEncoding |
+                                                                                QByteArray::OmitTrailingEquals);
+        return QStringLiteral("ssh/knownHosts/") + QString::fromLatin1(encoded) +
+               QStringLiteral("_") + QString::number(sshPort_->value());
+    }
+
+    void runSshCommand(bool testConnection) {
+        if (sshBusy_)
+            return;
+        const QString host = sshHost_->text().trimmed();
+        const QString user = sshUser_->text().trimmed();
+        const QString password = sshPassword_->text();
+        const QString command = testConnection
+            ? QStringLiteral("printf 'KODIGUI_SSH_OK\\n'")
+            : sshCommand_->text().trimmed();
+        if (host.isEmpty() || user.isEmpty() || password.isEmpty() ||
+            (!testConnection && command.isEmpty())) {
+            QMessageBox::warning(this, QStringLiteral("SSH"),
+                QStringLiteral("Укажите адрес, пользователя, пароль и команду."));
+            return;
+        }
+
+        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+        const QString fingerprintKey = sshFingerprintKey();
+        const QString expectedFingerprint = settings.value(fingerprintKey).toString();
+        sshBusy_ = true;
+        sshTestButton_->setEnabled(false);
+        sshRunButton_->setEnabled(false);
+        sshOutput_->setPlainText(QStringLiteral("Подключение по SSH..."));
+
+        QPointer<KodiRemote> safeThis(this);
+        QThread *worker = QThread::create([safeThis, host, user, password, command,
+                                           expectedFingerprint, fingerprintKey, testConnection] {
+            const SshResult result = executeSsh(host, safeThis ? safeThis->sshPort_->value() : 22,
+                                                user, password, expectedFingerprint, command);
+            if (!safeThis)
+                return;
+            QMetaObject::invokeMethod(safeThis, [safeThis, result, fingerprintKey, testConnection] {
+                if (!safeThis)
+                    return;
+                safeThis->sshBusy_ = false;
+                safeThis->sshTestButton_->setEnabled(true);
+                safeThis->sshRunButton_->setEnabled(true);
+                if (result.needsTrust) {
+                    const QString prompt = QStringLiteral(
+                        "Новый SSH host key для этого адреса:\\n\\n%1\\n\\n"
+                        "Сверьте fingerprint с администратором сервера. Доверять этому ключу?")
+                        .arg(result.fingerprint);
+                    if (QMessageBox::question(safeThis, QStringLiteral("Проверка SSH host key"), prompt)
+                        == QMessageBox::Yes) {
+                        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+                        settings.setValue(fingerprintKey, result.fingerprint);
+                        settings.sync();
+                        safeThis->sshOutput_->setPlainText(
+                            QStringLiteral("Fingerprint сохранён. Повторная проверка SSH-аутентификации..."));
+                        safeThis->runSshCommand(testConnection);
+                    } else {
+                        safeThis->sshOutput_->setPlainText(QStringLiteral("Подключение отменено: host key не принят."));
+                    }
+                    return;
+                }
+                if (!result.ok) {
+                    safeThis->sshOutput_->setPlainText(QStringLiteral("Ошибка SSH: ") + result.error);
+                    return;
+                }
+                safeThis->sshOutput_->setPlainText(
+                    QStringLiteral("Fingerprint: %1\\nКод завершения: %2\\n\\n%3")
+                        .arg(result.fingerprint).arg(result.exitCode).arg(result.output));
+            }, Qt::QueuedConnection);
+        });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        worker->start();
     }
 
     void setStatus(const QString &text,const QString &color) { status_->setText(text); status_->setStyleSheet(QStringLiteral("font-weight:600;color:%1;").arg(color)); }
