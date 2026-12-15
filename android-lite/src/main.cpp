@@ -35,6 +35,7 @@
 #include <QFrame>
 #include <QTextEdit>
 #include <QTextDocument>
+#include <QClipboard>
 #include <QThread>
 #include <QPointer>
 #include <QFile>
@@ -485,25 +486,25 @@ private:
 
         auto *matchTvIptv = new QGroupBox(QStringLiteral("IPTV Simple Client"));
         auto *matchTvIptvLayout = new QVBoxLayout(matchTvIptv);
-        auto *playMatchTvIptv = new QPushButton(QStringLiteral("Запустить поток через IPTV"));
+        auto *playMatchTvIptvButton = new QPushButton(QStringLiteral("Запустить поток через IPTV"));
         playMatchTvIptv->setObjectName("primary");
-        matchTvIptvLayout->addWidget(playMatchTvIptv);
+        matchTvIptvLayout->addWidget(playMatchTvIptvButton);
         matchTvLayout->addWidget(matchTvIptv);
 
         auto *matchTvStreamlink = new QGroupBox(QStringLiteral("Streamlink → match.mp4"));
         auto *matchTvStreamlinkLayout = new QGridLayout(matchTvStreamlink);
-        auto *startMatchTvStreamlink = new QPushButton(QStringLiteral("Скачать / записать"));
+        auto *startMatchTvStreamlinkButton = new QPushButton(QStringLiteral("Скачать / записать"));
         startMatchTvStreamlink->setObjectName("primary");
-        auto *stopMatchTvStreamlink = new QPushButton(QStringLiteral("Остановить Streamlink"));
-        auto *playMatchTvFile = new QPushButton(QStringLiteral("Открыть match.mp4 в Kodi"));
-        matchTvStreamlinkLayout->addWidget(startMatchTvStreamlink, 0, 0);
-        matchTvStreamlinkLayout->addWidget(stopMatchTvStreamlink, 0, 1);
-        matchTvStreamlinkLayout->addWidget(playMatchTvFile, 1, 0, 1, 2);
+        auto *stopMatchTvStreamlinkButton = new QPushButton(QStringLiteral("Остановить Streamlink"));
+        auto *playMatchTvFileButton = new QPushButton(QStringLiteral("Открыть match.mp4 в Kodi"));
+        matchTvStreamlinkLayout->addWidget(startMatchTvStreamlinkButton, 0, 0);
+        matchTvStreamlinkLayout->addWidget(stopMatchTvStreamlinkButton, 0, 1);
+        matchTvStreamlinkLayout->addWidget(playMatchTvFileButton, 1, 0, 1, 2);
         matchTvLayout->addWidget(matchTvStreamlink);
 
         auto *matchTvSchedule = new QGroupBox(QStringLiteral("Матч сейчас"));
         auto *matchTvScheduleLayout = new QVBoxLayout(matchTvSchedule);
-        auto *refreshMatchTvSchedule = new QPushButton(QStringLiteral("Получить текущую и ближайшие программы"));
+        auto *refreshMatchTvScheduleButton = new QPushButton(QStringLiteral("Получить текущую и ближайшие программы"));
         matchTvScheduleLayout->addWidget(refreshMatchTvSchedule);
         matchTvLayout->addWidget(matchTvSchedule);
 
@@ -527,11 +528,11 @@ private:
             matchTvUrl_->clear();
             matchTvInfo_->clear();
         });
-        connect(playMatchTvIptv, &QPushButton::clicked, this, [this] { playMatchTvIptv(); });
-        connect(startMatchTvStreamlink, &QPushButton::clicked, this, [this] { startMatchTvStreamlink(); });
-        connect(stopMatchTvStreamlink, &QPushButton::clicked, this, [this] { stopMatchTvStreamlink(); });
-        connect(playMatchTvFile, &QPushButton::clicked, this, [this] { playMatchTvFile(); });
-        connect(refreshMatchTvSchedule, &QPushButton::clicked, this, [this] { refreshMatchTvSchedule(); });
+        connect(playMatchTvIptvButton, &QPushButton::clicked, this, [this] { playMatchTvIptv(); });
+        connect(startMatchTvStreamlinkButton, &QPushButton::clicked, this, [this] { startMatchTvStreamlink(); });
+        connect(stopMatchTvStreamlinkButton, &QPushButton::clicked, this, [this] { stopMatchTvStreamlink(); });
+        connect(playMatchTvFileButton, &QPushButton::clicked, this, [this] { playMatchTvFile(); });
+        connect(refreshMatchTvScheduleButton, &QPushButton::clicked, this, [this] { refreshMatchTvSchedule(); });
         tabs->addTab(matchTvPage, QStringLiteral("Матч ТВ"));
         setCentralWidget(tabs);
     }
