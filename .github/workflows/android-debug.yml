@@ -96,18 +96,16 @@ jobs:
         run: |
           mkdir -p "$HOME/.gradle"
           cat > "$HOME/.gradle/init.gradle" <<'EOF'
-          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+          def centralMirrors = [
+              'https://maven-central.storage-download.googleapis.com/maven2',
+              'https://repo1.maven.org/maven2'
+          ]
           allprojects {
               buildscript.repositories {
-                  maven { url = uri(centralMirror) }
+                  centralMirrors.each { mirror -> maven { url = uri(mirror) } }
               }
               repositories {
-                  maven { url = uri(centralMirror) }
-              }
-          }
-          settingsEvaluated { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url = uri(centralMirror) }
+                  centralMirrors.each { mirror -> maven { url = uri(mirror) } }
               }
           }
           EOF
