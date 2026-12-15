@@ -57,9 +57,11 @@ jobs:
           source "$RUNNER_TEMP/aqt-venv/bin/activate"
           python -m pip install --upgrade pip
           python -m pip install "aqtinstall==3.3.*"
-          aqt install-qt linux desktop 6.8.3 gcc_64 --outputdir "$GITHUB_WORKSPACE/Qt"
-          test -x "$GITHUB_WORKSPACE/Qt/6.8.3/gcc_64/bin/androiddeployqt"
-          echo "QT_HOST_TOOLS=$GITHUB_WORKSPACE/Qt/6.8.3/gcc_64/bin" >> "$GITHUB_ENV"
+          # aqtinstall has a metadata parsing regression for the Qt 6.8.3 desktop package.
+          # Qt 6.8.2 androiddeployqt is compatible with the 6.8.3 Android deployment metadata.
+          aqt install-qt linux desktop 6.8.2 gcc_64 --outputdir "$GITHUB_WORKSPACE/Qt"
+          test -x "$GITHUB_WORKSPACE/Qt/6.8.2/gcc_64/bin/androiddeployqt"
+          echo "QT_HOST_TOOLS=$GITHUB_WORKSPACE/Qt/6.8.2/gcc_64/bin" >> "$GITHUB_ENV"
 
       - name: Configure Android Debug build
         run: |
