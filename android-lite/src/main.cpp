@@ -424,10 +424,10 @@ private:
 
         auto *kodidlpButtons = new QHBoxLayout;
         auto *runKodidlpButton = new QPushButton(QStringLiteral("run"));
-        runKodidlp->setObjectName("primary");
+        runKodidlpButton->setObjectName("primary");
         auto *urlInfoButton = new QPushButton(QStringLiteral("info"));
         auto *clearUrls = new QPushButton(QStringLiteral("clear url"));
-        kodidlpButtons->addWidget(runKodidlp);
+        kodidlpButtons->addWidget(runKodidlpButton);
         kodidlpButtons->addWidget(urlInfoButton);
         kodidlpButtons->addWidget(clearUrls);
         urlLayout->addLayout(kodidlpButtons);
