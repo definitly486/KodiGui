@@ -51,6 +51,16 @@ jobs:
           aqtversion: '==3.3.*'
           cache: true
 
+      - name: Install Qt host tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqt-venv"
+          source "$RUNNER_TEMP/aqt-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install "aqtinstall==3.3.*"
+          aqt install-qt linux desktop 6.8.3 gcc_64 --outputdir "$GITHUB_WORKSPACE/Qt"
+          test -x "$GITHUB_WORKSPACE/Qt/6.8.3/gcc_64/bin/androiddeployqt"
+          echo "QT_HOST_TOOLS=$GITHUB_WORKSPACE/Qt/6.8.3/gcc_64/bin" >> "$GITHUB_ENV"
+
       - name: Configure Android Debug build
         run: |
           "$QT_ROOT_DIR/bin/qt-cmake" \
@@ -67,7 +77,7 @@ jobs:
 
       - name: Package Debug APK
         run: |
-          "$QT_ROOT_DIR/bin/androiddeployqt" \
+          "$QT_HOST_TOOLS/androiddeployqt" \
             --input build-android/android-KodiGuiAndroid-deployment-settings.json \
             --output build-android/android-build \
             --android-platform android-35 \
