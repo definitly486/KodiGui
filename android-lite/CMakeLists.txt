@@ -29,7 +29,6 @@ set(MBEDTLS_VERSION "3.6.2")
 
 # libssh2 exports its static target; include the static crypto dependency in
 # the same export set so CMake can generate libssh2-targets.cmake.
-install(TARGETS mbedcrypto everest p256m EXPORT libssh2-targets)
 
 set(CRYPTO_BACKEND "mbedTLS" CACHE STRING "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -44,9 +43,30 @@ FetchContent_Declare(libssh2
     GIT_TAG libssh2-1.11.1
     GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(libssh2)
+# Disable libssh2 package exports: this is an in-tree static dependency.
+FetchContent_GetProperties(libssh2)
+if(NOT libssh2_POPULATED)
+    FetchContent_Populate(libssh2)
+endif()
+set(_libssh2_cmake "${libssh2_SOURCE_DIR}/src/CMakeLists.txt")
+file(READ "${_libssh2_cmake}" _libssh2_cmake_text)
+string(REGEX REPLACE
+    "install\\(EXPORT[^)]*\\)[^\n]*\n"
+    ""
+    _libssh2_cmake_text "${_libssh2_cmake_text}")
+string(REGEX REPLACE
+    "export\\(TARGETS[^)]*\\)[^\n]*\n"
+    ""
+    _libssh2_cmake_text "${_libssh2_cmake_text}")
+string(REGEX REPLACE
+    "export\\(PACKAGE[^)]*\\)[^\n]*\n"
+    ""
+    _libssh2_cmake_text "${_libssh2_cmake_text}")
+file(WRITE "${_libssh2_cmake}" "${_libssh2_cmake_text}")
+add_subdirectory("${libssh2_SOURCE_DIR}" "${libssh2_BINARY_DIR}")
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
+qt_policy(SET QTP0002 NEW)
 qt_standard_project_setup()
 
 qt_add_executable(KodiGuiAndroid MANUAL_FINALIZATION
