@@ -1929,15 +1929,15 @@ QString MainWindow::currentKodidlpUrl()
      QString input = ui->kodidlpUrlEdit->text().trimmed();
 
      // VK Sport live links may contain playlist parameters (?pl=...).
-     // kodidlp needs the canonical live URL without the query string.
+     // Convert them to the canonical vk.ru/live- URL without query parameters.
      static const QRegularExpression vksportLiveRe(
-         "^https://vksport\\.vkvideo\\.ru/(live-\\d+_\\d+)\\?.*$");
+         "^https://vksport\\.vkvideo\\.ru/(live-\\d+_\\d+)(?:\\?.*)?$");
      QRegularExpressionMatch liveMatch = vksportLiveRe.match(input);
      if (liveMatch.hasMatch())
-         return "https://vksport.vkvideo.ru/" + liveMatch.captured(1);
+         return "https://vk.ru/" + liveMatch.captured(1);
 
      static const QRegularExpression vksportRe(
-         "^https://vksport\\.vkvideo\\.ru/(?:live|video)-(\\d+_\\d+)$");
+         "^https://vksport\\.vkvideo\\.ru/video-(\\d+_\\d+)$");
      QRegularExpressionMatch match = vksportRe.match(input);
      if (match.hasMatch()) {
          input = "https://vk.ru/video-" + match.captured(1);
