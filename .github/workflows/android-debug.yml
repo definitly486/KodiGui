@@ -82,14 +82,55 @@ jobs:
       - name: Compile
         run: cmake --build build-android --parallel 2
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-android-lite-v1-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'android-lite/CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-android-lite-v1-
+
+      - name: Configure Maven Central mirror and Gradle retries
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/init.gradle" <<'EOF'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+          allprojects {
+              buildscript.repositories {
+                  maven { url = uri(centralMirror) }
+              }
+              repositories {
+                  maven { url = uri(centralMirror) }
+              }
+          }
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri(centralMirror) }
+              }
+          }
+          EOF
+          cat "$HOME/.gradle/init.gradle"
+
       - name: Package Debug APK
         run: |
-          "$QT_HOST_TOOLS/androiddeployqt" \
+          attempt=1
+          until "$QT_HOST_TOOLS/androiddeployqt" \
             --input build-android/android-KodiGuiAndroid-deployment-settings.json \
             --output build-android/android-build \
             --android-platform android-35 \
             --jdk "$JAVA_HOME" \
-            --gradle
+            --gradle; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "Android packaging failed after $attempt attempts"
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Gradle dependency download failed; retrying in ${delay}s (attempt $((attempt + 1))/3)"
+            sleep "$delay"
+            attempt=$((attempt + 1))
+          done
           mkdir -p dist
           find build-android -type f -name '*.apk' -print -exec cp {} dist/KodiGui-android-arm64-debug.apk \;
           test -s dist/KodiGui-android-arm64-debug.apk
