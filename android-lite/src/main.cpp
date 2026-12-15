@@ -423,7 +423,7 @@ private:
         urlLayout->addLayout(urlForm);
 
         auto *kodidlpButtons = new QHBoxLayout;
-        auto *runKodidlp = new QPushButton(QStringLiteral("run"));
+        auto *runKodidlpButton = new QPushButton(QStringLiteral("run"));
         runKodidlp->setObjectName("primary");
         auto *urlInfoButton = new QPushButton(QStringLiteral("info"));
         auto *clearUrls = new QPushButton(QStringLiteral("clear url"));
@@ -445,7 +445,7 @@ private:
         urlInfo_->setPlaceholderText(QStringLiteral("Здесь появится информация о URL и результате запуска"));
         urlLayout->addWidget(urlInfo_, 1);
 
-        connect(runKodidlp, &QPushButton::clicked, this, [this] { runKodidlp(); });
+        connect(runKodidlpButton, &QPushButton::clicked, this, [this] { runKodidlp(); });
         connect(runIptv, &QPushButton::clicked, this, [this] { runEchoPlaylist(); });
         connect(urlInfoButton, &QPushButton::clicked, this, [this] { showStreamlinkInfo(); });
         connect(clearUrls, &QPushButton::clicked, this, [this] {
