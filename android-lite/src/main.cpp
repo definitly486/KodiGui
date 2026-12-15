@@ -1,4 +1,8 @@
 #include <QApplication>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QCoreApplication>
+#endif
 #include <QMainWindow>
 #include <QWidget>
 #include <QVBoxLayout>
@@ -263,6 +267,25 @@ private:
         status_->setStyleSheet(QStringLiteral("color:#ffbd69;font-weight:600;"));
         header->addWidget(title); header->addStretch(); header->addWidget(status_);
         layout->addLayout(header);
+
+        auto *browserButton = new QPushButton(QStringLiteral("Открыть браузер и Okko"));
+        browserButton->setObjectName("primary");
+        layout->addWidget(browserButton);
+        connect(browserButton, &QPushButton::clicked, this, [this] {
+#ifdef Q_OS_ANDROID
+            QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+                const QJniObject context = QNativeInterface::QAndroidApplication::context();
+                QJniObject::callStaticMethod<void>(
+                    "org/definitly486/kodigui/BrowserActivity",
+                    "open",
+                    "(Landroid/content/Context;)V",
+                    context.object<jobject>());
+            });
+#else
+            QMessageBox::information(this, QStringLiteral("Браузер"),
+                QStringLiteral("Браузер доступен в Android-сборке."));
+#endif
+        });
 
         auto *connection = new QGroupBox(QStringLiteral("Подключение к Kodi"));
         auto *form = new QFormLayout(connection);
