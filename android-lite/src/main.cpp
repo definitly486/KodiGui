@@ -685,8 +685,8 @@ private:
                 }
                 call(QStringLiteral("Addons.SetAddonEnabled"),
                      {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", true}},
-                     [this] {
-                    call(QStringLiteral("PVR.Scan"), {}, [this] {
+                     [this](const QJsonObject &) {
+                    call(QStringLiteral("PVR.Scan"), {}, [this](const QJsonObject &) {
                         auto poll = std::make_shared<std::function<void(int)>>();
                         *poll = [this, poll](int remaining) {
                             call(QStringLiteral("PVR.GetChannelGroups"), {},
