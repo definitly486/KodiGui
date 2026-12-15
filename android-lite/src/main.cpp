@@ -34,6 +34,7 @@
 #include <QFont>
 #include <QFrame>
 #include <QTextEdit>
+#include <QTextDocument>
 #include <QThread>
 #include <QPointer>
 #include <QFile>
@@ -259,6 +260,9 @@ private:
     QLineEdit *kodidlpUrl_{};
     QLineEdit *iptvUrl_{};
     QTextEdit *urlInfo_{};
+    QLineEdit *matchTvUrl_{};
+    QTextEdit *matchTvInfo_{};
+    bool matchTvSshBusy_ = false;
 
     void buildUi() {
         auto *root = new QWidget;
@@ -455,6 +459,80 @@ private:
         });
 
         tabs->addTab(urlPage, QStringLiteral("URL"));
+
+        // Match TV tab: URL capture, IPTV Simple Client, Streamlink and on-air schedule.
+        auto *matchTvPage = new QWidget;
+        auto *matchTvLayout = new QVBoxLayout(matchTvPage);
+        matchTvLayout->setContentsMargins(16, 16, 16, 16);
+        matchTvLayout->setSpacing(10);
+        auto *matchTvIntro = new QLabel(QStringLiteral(
+            "Матч ТВ • откройте эфир в браузере, скопируйте найденный media URL и вставьте его сюда."));
+        matchTvIntro->setWordWrap(true);
+        matchTvIntro->setStyleSheet(QStringLiteral("color:#aab8ca;font-size:12px;"));
+        matchTvLayout->addWidget(matchTvIntro);
+        matchTvUrl_ = new QLineEdit;
+        matchTvUrl_->setPlaceholderText(QStringLiteral("URL потока MatchTV (.m3u8 / .mpd / HTTP)"));
+        matchTvLayout->addWidget(matchTvUrl_);
+        auto *matchTvBrowserButtons = new QHBoxLayout;
+        auto *openMatchTvBrowser = new QPushButton(QStringLiteral("Открыть Match ТВ"));
+        openMatchTvBrowser->setObjectName("primary");
+        auto *pasteMatchTvUrl = new QPushButton(QStringLiteral("Вставить URL"));
+        auto *clearMatchTvUrl = new QPushButton(QStringLiteral("Очистить"));
+        matchTvBrowserButtons->addWidget(openMatchTvBrowser);
+        matchTvBrowserButtons->addWidget(pasteMatchTvUrl);
+        matchTvBrowserButtons->addWidget(clearMatchTvUrl);
+        matchTvLayout->addLayout(matchTvBrowserButtons);
+
+        auto *matchTvIptv = new QGroupBox(QStringLiteral("IPTV Simple Client"));
+        auto *matchTvIptvLayout = new QVBoxLayout(matchTvIptv);
+        auto *playMatchTvIptv = new QPushButton(QStringLiteral("Запустить поток через IPTV"));
+        playMatchTvIptv->setObjectName("primary");
+        matchTvIptvLayout->addWidget(playMatchTvIptv);
+        matchTvLayout->addWidget(matchTvIptv);
+
+        auto *matchTvStreamlink = new QGroupBox(QStringLiteral("Streamlink → match.mp4"));
+        auto *matchTvStreamlinkLayout = new QGridLayout(matchTvStreamlink);
+        auto *startMatchTvStreamlink = new QPushButton(QStringLiteral("Скачать / записать"));
+        startMatchTvStreamlink->setObjectName("primary");
+        auto *stopMatchTvStreamlink = new QPushButton(QStringLiteral("Остановить Streamlink"));
+        auto *playMatchTvFile = new QPushButton(QStringLiteral("Открыть match.mp4 в Kodi"));
+        matchTvStreamlinkLayout->addWidget(startMatchTvStreamlink, 0, 0);
+        matchTvStreamlinkLayout->addWidget(stopMatchTvStreamlink, 0, 1);
+        matchTvStreamlinkLayout->addWidget(playMatchTvFile, 1, 0, 1, 2);
+        matchTvLayout->addWidget(matchTvStreamlink);
+
+        auto *matchTvSchedule = new QGroupBox(QStringLiteral("Матч сейчас"));
+        auto *matchTvScheduleLayout = new QVBoxLayout(matchTvSchedule);
+        auto *refreshMatchTvSchedule = new QPushButton(QStringLiteral("Получить текущую и ближайшие программы"));
+        matchTvScheduleLayout->addWidget(refreshMatchTvSchedule);
+        matchTvLayout->addWidget(matchTvSchedule);
+
+        matchTvInfo_ = new QTextEdit;
+        matchTvInfo_->setReadOnly(true);
+        matchTvInfo_->setMinimumHeight(130);
+        matchTvInfo_->setPlaceholderText(QStringLiteral("Здесь появится ход выполнения и программа эфира"));
+        matchTvLayout->addWidget(matchTvInfo_, 1);
+
+        connect(openMatchTvBrowser, &QPushButton::clicked, this, [this] { openMatchTvInBrowser(); });
+        connect(pasteMatchTvUrl, &QPushButton::clicked, this, [this] {
+            const QString clipboard = QApplication::clipboard()->text().trimmed();
+            if (clipboard.isEmpty())
+                matchTvInfo_->append(QStringLiteral("[Буфер обмена пуст]"));
+            else {
+                matchTvUrl_->setText(clipboard);
+                matchTvInfo_->append(QStringLiteral("[URL вставлен из буфера обмена]"));
+            }
+        });
+        connect(clearMatchTvUrl, &QPushButton::clicked, this, [this] {
+            matchTvUrl_->clear();
+            matchTvInfo_->clear();
+        });
+        connect(playMatchTvIptv, &QPushButton::clicked, this, [this] { playMatchTvIptv(); });
+        connect(startMatchTvStreamlink, &QPushButton::clicked, this, [this] { startMatchTvStreamlink(); });
+        connect(stopMatchTvStreamlink, &QPushButton::clicked, this, [this] { stopMatchTvStreamlink(); });
+        connect(playMatchTvFile, &QPushButton::clicked, this, [this] { playMatchTvFile(); });
+        connect(refreshMatchTvSchedule, &QPushButton::clicked, this, [this] { refreshMatchTvSchedule(); });
+        tabs->addTab(matchTvPage, QStringLiteral("Матч ТВ"));
         setCentralWidget(tabs);
     }
 
@@ -725,6 +803,287 @@ private:
                     });
                 });
             });
+        });
+    }
+
+
+
+    void openMatchTvInBrowser() {
+#ifdef Q_OS_ANDROID
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+            const QJniObject context = QNativeInterface::QAndroidApplication::context();
+            QJniObject::callStaticMethod<void>(
+                "org/definitly486/kodigui/BrowserActivity",
+                "openMatchTv",
+                "(Landroid/content/Context;)V",
+                context.object<jobject>());
+        });
+#else
+        matchTvInfo_->append(QStringLiteral("[Открытие Match ТВ доступно в Android-сборке]"));
+#endif
+        matchTvInfo_->append(QStringLiteral("[В браузере нажмите «URL потока», затем вернитесь сюда и нажмите «Вставить URL»]"));
+    }
+
+    bool validMatchTvUrl(QString *value) {
+        const QString input = value ? value->trimmed() : QString();
+        const QUrl parsed(input);
+        if (!parsed.isValid() || parsed.host().isEmpty() ||
+            (parsed.scheme() != QStringLiteral("http") &&
+             parsed.scheme() != QStringLiteral("https"))) {
+            matchTvInfo_->append(QStringLiteral("[Некорректный HTTP(S) URL потока]"));
+            return false;
+        }
+        if (value) *value = input;
+        return true;
+    }
+
+    void runMatchTvSsh(const QString &command, std::function<void(const SshResult &)> done) {
+        if (matchTvSshBusy_) {
+            matchTvInfo_->append(QStringLiteral("[Дождитесь завершения предыдущей команды Match ТВ]"));
+            return;
+        }
+        const QString host = sshHost_->text().trimmed();
+        const QString user = sshUser_->text().trimmed();
+        const QString password = sshPassword_->text();
+        const int port = sshPort_->value();
+        if (host.isEmpty() || user.isEmpty() || password.isEmpty()) {
+            matchTvInfo_->append(QStringLiteral("[Заполните адрес, пользователя и пароль в разделе SSH]"));
+            return;
+        }
+        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+        settings.setValue(QStringLiteral("ssh/host"), host);
+        settings.setValue(QStringLiteral("ssh/port"), port);
+        settings.setValue(QStringLiteral("ssh/user"), user);
+        settings.sync();
+        const QString fingerprintKey = sshFingerprintKey();
+        const QString expectedFingerprint = settings.value(fingerprintKey).toString();
+        matchTvSshBusy_ = true;
+        matchTvInfo_->append(QStringLiteral("[SSH: ") + host + QStringLiteral("]"));
+        QPointer<KodiRemote> safeThis(this);
+        QThread *worker = QThread::create([safeThis, host, user, password, port, command,
+                                           expectedFingerprint, fingerprintKey, done] {
+            const SshResult result = executeSsh(host, port, user, password,
+                                                expectedFingerprint, command);
+            if (!safeThis) return;
+            QMetaObject::invokeMethod(safeThis, [safeThis, result, command, fingerprintKey, done] {
+                if (!safeThis) return;
+                safeThis->matchTvSshBusy_ = false;
+                if (result.needsTrust) {
+                    const QString prompt = QStringLiteral(
+                        "Новый SSH host key:\n\n%1\n\nСверьте fingerprint с сервером и подтвердите доверие.")
+                        .arg(result.fingerprint);
+                    if (QMessageBox::question(safeThis, QStringLiteral("Проверка SSH host key"), prompt)
+                        == QMessageBox::Yes) {
+                        QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
+                        settings.setValue(fingerprintKey, result.fingerprint);
+                        settings.sync();
+                        safeThis->runMatchTvSsh(command, done);
+                    } else {
+                        safeThis->matchTvInfo_->append(QStringLiteral("[SSH-подключение отменено: host key не принят]"));
+                    }
+                    return;
+                }
+                if (!result.ok || result.exitCode != 0) {
+                    safeThis->matchTvInfo_->append(QStringLiteral("[SSH ошибка: %1]\n%2")
+                        .arg(result.error, result.output));
+                    return;
+                }
+                if (!result.output.trimmed().isEmpty())
+                    safeThis->matchTvInfo_->append(result.output.trimmed());
+                if (done) done(result);
+            }, Qt::QueuedConnection);
+        });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        worker->start();
+    }
+
+    void playMatchTvIptv() {
+        QString input = matchTvUrl_->text();
+        if (!validMatchTvUrl(&input)) return;
+        const QString playlist = QStringLiteral("#EXTM3U\n#EXTINF:-1,Match TV\n") + input + QLatin1Char('\n');
+        const QString command = QStringLiteral("mkdir -p /var/www/html && printf '%s' %1 > /var/www/html/list.m3u")
+                                    .arg(shellQuote(playlist));
+        matchTvInfo_->clear();
+        matchTvInfo_->append(QStringLiteral("[Остановка плеера Kodi...]"));
+        call(QStringLiteral("Player.Stop"), {{"playerid", 1}}, [this, command](const QJsonObject &) {
+            QTimer::singleShot(1000, this, [this, command] {
+                matchTvInfo_->append(QStringLiteral("[Запись /var/www/html/list.m3u...]"));
+                runMatchTvSsh(command, [this](const SshResult &) {
+                    matchTvInfo_->append(QStringLiteral("[Отключение IPTV Simple Client...]"));
+                    call(QStringLiteral("Addons.SetAddonEnabled"),
+                         {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", false}},
+                         [this](const QJsonObject &) {
+                        QTimer::singleShot(4000, this, [this] {
+                            matchTvInfo_->append(QStringLiteral("[Повторное включение IPTV Simple Client...]"));
+                            call(QStringLiteral("Addons.SetAddonEnabled"),
+                                 {{"addonid", QStringLiteral("pvr.iptvsimple")}, {"enabled", true}},
+                                 [this](const QJsonObject &) {
+                                matchTvInfo_->append(QStringLiteral("[Ожидание готовности PVR...]"));
+                                auto waitPvr = std::make_shared<std::function<void(int)>>();
+                                *waitPvr = [this, waitPvr](int attempts) {
+                                    call(QStringLiteral("PVR.GetProperties"),
+                                         {{"properties", QJsonArray{QStringLiteral("available")}}},
+                                         [this, waitPvr, attempts](const QJsonObject &response) {
+                                        const bool available = response.value(QStringLiteral("result")).toObject()
+                                            .value(QStringLiteral("available")).toBool(false);
+                                        if (available) {
+                                            QTimer::singleShot(1500, this, [this] { pollMatchTvChannels(10); });
+                                        } else if (attempts > 1) {
+                                            QTimer::singleShot(1000, this, [waitPvr, attempts] { (*waitPvr)(attempts - 1); });
+                                        } else {
+                                            matchTvInfo_->append(QStringLiteral("[PVR не стал доступен за 20 секунд]"));
+                                        }
+                                    });
+                                };
+                                QTimer::singleShot(3000, this, [waitPvr] { (*waitPvr)(20); });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    void pollMatchTvChannels(int attempts) {
+        call(QStringLiteral("PVR.GetChannelGroups"),
+             {{"channeltype", QStringLiteral("tv")}},
+             [this, attempts](const QJsonObject &response) {
+            const QJsonArray groups = response.value(QStringLiteral("result")).toObject()
+                .value(QStringLiteral("channelgroups")).toArray();
+            if (groups.isEmpty()) {
+                if (attempts > 1)
+                    QTimer::singleShot(1500, this, [this, attempts] { pollMatchTvChannels(attempts - 1); });
+                else
+                    matchTvInfo_->append(QStringLiteral("[Список групп PVR пуст — каналы не появились]"));
+                return;
+            }
+            const QJsonValue groupId = groups.first().toObject().value(QStringLiteral("channelgroupid"));
+            call(QStringLiteral("PVR.GetChannels"),
+                 {{"channelgroupid", groupId},
+                  {"properties", QJsonArray{QStringLiteral("channel")}}},
+                 [this, attempts](const QJsonObject &channelsResponse) {
+                const QJsonArray channels = channelsResponse.value(QStringLiteral("result")).toObject()
+                    .value(QStringLiteral("channels")).toArray();
+                if (channels.isEmpty()) {
+                    if (attempts > 1)
+                        QTimer::singleShot(1500, this, [this, attempts] { pollMatchTvChannels(attempts - 1); });
+                    else
+                        matchTvInfo_->append(QStringLiteral("[Список каналов PVR пуст]"));
+                    return;
+                }
+                const QJsonObject first = channels.first().toObject();
+                const int channelId = first.value(QStringLiteral("channelid")).toInt();
+                matchTvInfo_->append(QStringLiteral("[Открываю канал: %1]").arg(first.value(QStringLiteral("channel")).toString()));
+                call(QStringLiteral("Player.Open"),
+                     {{"item", QJsonObject{{"channelid", channelId}}}},
+                     [this](const QJsonObject &) {
+                    matchTvInfo_->append(QStringLiteral("[Матч ТВ запущен через IPTV Simple Client]"));
+                });
+            });
+        });
+    }
+
+    void startMatchTvStreamlink() {
+        QString input = matchTvUrl_->text();
+        if (!validMatchTvUrl(&input)) return;
+        const QString quotedUrl = shellQuote(input);
+        const QString command =
+            "mkdir -p \"$HOME/kodigui\"; "
+            "rm -f \"$HOME/kodigui/match.mp4\"; "
+            "if [ -s \"$HOME/kodigui/matchtv-streamlink.pid\" ]; then "
+            "old_pid=$(cat \"$HOME/kodigui/matchtv-streamlink.pid\"); kill \"$old_pid\" 2>/dev/null || true; fi; "
+            "pkill -x streamlink 2>/dev/null || true; sleep 1; "
+            "SL=\"$(command -v streamlink 2>/dev/null || printf '%s' \"$HOME/.local/bin/streamlink\")\"; "
+            "test -x \"$SL\" || { echo 'Streamlink не найден на Kodi-сервере'; exit 127; }; "
+            "nohup \"$SL\" " + quotedUrl +
+            " worst -f -o \"$HOME/kodigui/match.mp4\" "
+            "> \"$HOME/kodigui/matchtv-streamlink.log\" 2>&1 < /dev/null & "
+            "echo $! > \"$HOME/kodigui/matchtv-streamlink.pid\"";
+        matchTvInfo_->append(QStringLiteral("[Запуск Streamlink на Kodi-сервере...]"));
+        runMatchTvSsh(command, [this](const SshResult &) {
+            matchTvInfo_->append(QStringLiteral("[Streamlink запущен. Открываю match.mp4 в Kodi...]"));
+            QTimer::singleShot(3000, this, [this] { playMatchTvFile(); });
+        });
+    }
+
+    void stopMatchTvStreamlink() {
+        const QString command =
+            "if [ -s \"$HOME/kodigui/matchtv-streamlink.pid\" ]; then "
+            "p=$(cat \"$HOME/kodigui/matchtv-streamlink.pid\"); kill \"$p\" 2>/dev/null || true; fi; "
+            "pkill -x streamlink 2>/dev/null || true; "
+            "rm -f \"$HOME/kodigui/matchtv-streamlink.pid\"";
+        runMatchTvSsh(command, [this](const SshResult &) {
+            matchTvInfo_->append(QStringLiteral("[Streamlink остановлен]"));
+        });
+    }
+
+    void playMatchTvFile() {
+        matchTvInfo_->append(QStringLiteral("[Открываю kodigui/match.mp4 в Kodi...]"));
+        call(QStringLiteral("Player.Open"),
+             {{"item", QJsonObject{{"file", QStringLiteral("kodigui/match.mp4")}}}},
+             [this](const QJsonObject &) {
+            matchTvInfo_->append(QStringLiteral("[Команда открытия match.mp4 отправлена Kodi]"));
+        });
+    }
+
+    void refreshMatchTvSchedule() {
+        matchTvInfo_->clear();
+        matchTvInfo_->append(QStringLiteral("[Загрузка https://matchtv.ru/on-air...]"));
+        QNetworkRequest request(QUrl(QStringLiteral("https://matchtv.ru/on-air")));
+        request.setRawHeader("User-Agent",
+            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+        request.setTransferTimeout(15000);
+        auto *reply = network_->get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            const QByteArray body = reply->readAll();
+            const auto error = reply->error();
+            const QString errorText = reply->errorString();
+            const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            reply->deleteLater();
+            if (error != QNetworkReply::NoError || statusCode < 200 || statusCode >= 300) {
+                matchTvInfo_->append(QStringLiteral("[Не удалось загрузить программу: %1, HTTP %2]")
+                    .arg(errorText).arg(statusCode));
+                return;
+            }
+            const QString html = QString::fromUtf8(body);
+            auto plainText = [](QString fragment) {
+                fragment.remove(QRegularExpression(QStringLiteral("<script\\b[^>]*>[\\s\\S]*?</script>"),
+                                                   QRegularExpression::CaseInsensitiveOption));
+                fragment.remove(QRegularExpression(QStringLiteral("<style\\b[^>]*>[\\s\\S]*?</style>"),
+                                                   QRegularExpression::CaseInsensitiveOption));
+                fragment.replace(QRegularExpression(QStringLiteral("<[^>]+>")), QStringLiteral(" "));
+                QTextDocument document;
+                document.setHtml(fragment);
+                return document.toPlainText().simplified();
+            };
+            const QString currentHtml = QRegularExpression(
+                QStringLiteral("<div[^>]*class=[\\\"'][^\\\"']*b-onair-now__title[^\\\"']*[\\\"'][^>]*>([\\s\\S]*?)</div>"),
+                QRegularExpression::CaseInsensitiveOption).match(html).captured(1);
+            if (!currentHtml.isEmpty())
+                matchTvInfo_->append(QStringLiteral("Сейчас идёт: ") + plainText(currentHtml));
+            QRegularExpression timeRe(QStringLiteral("class=[\\\"'][^\\\"']*b-onair-schedule__time[^\\\"']*[\\\"'][^>]*>([\\s\\S]*?)</div>"),
+                                      QRegularExpression::CaseInsensitiveOption);
+            QRegularExpression titleRe(QStringLiteral("class=[\\\"'][^\\\"']*b-onair-schedule__title[^\\\"']*[\\\"'][^>]*>([\\s\\S]*?)</div>"),
+                                       QRegularExpression::CaseInsensitiveOption);
+            auto times = timeRe.globalMatch(html);
+            auto titles = titleRe.globalMatch(html);
+            QStringList timeValues, titleValues;
+            while (times.hasNext()) timeValues.append(plainText(times.next().captured(1)));
+            while (titles.hasNext()) titleValues.append(plainText(titles.next().captured(1)));
+            const int count = qMin(3, qMin(timeValues.size(), titleValues.size()));
+            if (count > 0) {
+                matchTvInfo_->append(QStringLiteral("Текущая и ближайшие программы:"));
+                for (int i = 0; i < count; ++i)
+                    matchTvInfo_->append(timeValues.at(i) + QStringLiteral(" — ") + titleValues.at(i));
+            } else if (currentHtml.isEmpty()) {
+                const QString fallback = plainText(html);
+                if (fallback.contains(QStringLiteral("Прямой эфир"), Qt::CaseInsensitive) ||
+                    fallback.contains(QStringLiteral("Все на Матч"), Qt::CaseInsensitive)) {
+                    matchTvInfo_->append(fallback.left(1400));
+                } else {
+                    matchTvInfo_->append(QStringLiteral("[Информация о текущем эфире не найдена: структура страницы могла измениться]"));
+                }
+            }
         });
     }
 
