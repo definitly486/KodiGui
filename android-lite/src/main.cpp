@@ -392,7 +392,7 @@ private:
         }
 
         QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
-        const QString fingerprintKey = sshFingerprintKey();
+        settings.setValue("ssh/host", host);\n        settings.setValue("ssh/port", port);\n        settings.setValue("ssh/user", user);\n        settings.sync();\n        const QString fingerprintKey = sshFingerprintKey();
         const QString expectedFingerprint = settings.value(fingerprintKey).toString();
         sshBusy_ = true;
         sshTestButton_->setEnabled(false);
@@ -495,13 +495,23 @@ private:
             });
         });
     }
-    void loadSettings(){QSettings s(QStringLiteral("definitly486"),QStringLiteral("KodiGuiAndroid"));host_->setText(s.value("host",QStringLiteral("192.168.8.45")).toString());port_->setValue(s.value("port",8081).toInt());user_->setText(s.value("user").toString());password_->clear();}
+    void loadSettings(){
+        QSettings s(QStringLiteral("definitly486"),QStringLiteral("KodiGuiAndroid"));
+        host_->setText(s.value("host",QStringLiteral("192.168.8.45")).toString());
+        port_->setValue(s.value("port",8081).toInt());
+        user_->setText(s.value("user").toString());
+        password_->clear();
+        sshHost_->setText(s.value("ssh/host",QStringLiteral("192.168.8.45")).toString());
+        sshPort_->setValue(s.value("ssh/port",22).toInt());
+        sshUser_->setText(s.value("ssh/user",QStringLiteral("pi")).toString());
+        sshPassword_->clear();
+    }
     void saveSettings(){
         QSettings s(QStringLiteral("definitly486"),QStringLiteral("KodiGuiAndroid"));
         s.setValue("host",host_->text().trimmed());
         s.setValue("port",port_->value());
         s.setValue("user",user_->text());
-        // Do not persist the Kodi password in an unencrypted settings file.
+        // Do not persist either Kodi or SSH passwords in an unencrypted settings file.\n        s.setValue("ssh/host",sshHost_->text().trimmed());\n        s.setValue("ssh/port",sshPort_->value());\n        s.setValue("ssh/user",sshUser_->text().trimmed());
     }
 };
 
