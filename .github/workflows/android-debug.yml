@@ -91,7 +91,7 @@ jobs:
             --jdk "$JAVA_HOME" \
             --gradle
           mkdir -p dist
-          find build-android -type f -name '*.apk' -print -exec cp {} dist/KodiGui-android-arm64-debug.apk \\;
+          find build-android -type f -name '*.apk' -print -exec cp {} dist/KodiGui-android-arm64-debug.apk \;
           test -s dist/KodiGui-android-arm64-debug.apk
           sha256sum dist/KodiGui-android-arm64-debug.apk > dist/SHA256SUMS
 
