@@ -24,7 +24,7 @@ FetchContent_MakeAvailable(mbedtls)
 
 # Expose the in-tree mbedTLS static crypto target to libssh2's FindMbedTLS module.
 set(MBEDTLS_INCLUDE_DIR "${mbedtls_SOURCE_DIR}/include")
-set(MBEDCRYPTO_LIBRARY mbedcrypto_static)
+set(MBEDCRYPTO_LIBRARY mbedcrypto)
 set(MBEDTLS_VERSION "3.6.2")
 
 set(CRYPTO_BACKEND "mbedTLS" CACHE STRING "" FORCE)
