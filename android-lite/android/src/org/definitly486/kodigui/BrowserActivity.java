@@ -64,6 +64,7 @@ public final class BrowserActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(18, 24, 35));
         getWindow().setNavigationBarColor(Color.rgb(18, 24, 35));
+        getWindow().setNavigationBarColor(Color.rgb(21, 25, 34));
         buildUi();
         String initialUrl = getIntent().getStringExtra("initial_url");
         addTab(initialUrl == null || initialUrl.isEmpty() ? OKKO_URL : initialUrl);
@@ -88,6 +89,7 @@ public final class BrowserActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(21, 25, 34));
+        root.setFocusableInTouchMode(true);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -109,6 +111,7 @@ public final class BrowserActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setPadding(dp(6), dp(4), dp(6), dp(4));
+        nav.setBackgroundColor(Color.rgb(27, 34, 47));
         TextView back = textButton("‹");
         TextView forward = textButton("›");
         TextView reload = textButton("↻");
@@ -125,10 +128,13 @@ public final class BrowserActivity extends Activity {
         address.setSelectAllOnFocus(true);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setBackgroundColor(Color.rgb(32, 41, 56));
+        address.setMinHeight(dp(44));
+        address.setHint("Введите адрес сайта или поисковый запрос");
         nav.addView(address, new LinearLayout.LayoutParams(0, dp(42), 1));
         TextView go = textButton("Перейти");
         nav.addView(go, new LinearLayout.LayoutParams(dp(76), dp(42)));
-        root.addView(nav);
+        root.addView(nav, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
 
         webContainer = new FrameLayout(this);
         root.addView(webContainer, new LinearLayout.LayoutParams(
@@ -137,6 +143,7 @@ public final class BrowserActivity extends Activity {
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.setPadding(dp(6), dp(5), dp(6), dp(5));
+        bottom.setBackgroundColor(Color.rgb(27, 34, 47));
         TextView okko = textButton("Okko");
         TextView drm = textButton("Проверить DRM");
         TextView copyStream = textButton("URL потока");
@@ -153,7 +160,8 @@ public final class BrowserActivity extends Activity {
         bottom.addView(drm, new LinearLayout.LayoutParams(dp(112), dp(42)));
         bottom.addView(copyStream, new LinearLayout.LayoutParams(dp(104), dp(42)));
         bottom.addView(captureStatus, new LinearLayout.LayoutParams(0, dp(42), 1));
-        root.addView(bottom);
+        root.addView(bottom, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
         setContentView(root);
 
         back.setOnClickListener(v -> { WebView w = currentWebView(); if (w != null && w.canGoBack()) w.goBack(); });
