@@ -1,8 +1,40 @@
 cmake_minimum_required(VERSION 3.21)
-project(KodiGuiAndroid VERSION 0.1.0 LANGUAGES CXX)
+project(KodiGuiAndroid VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+include(FetchContent)
+
+# Build a self-contained SSH stack for Android. libssh2 uses mbedTLS so the
+# APK does not depend on OpenSSL binaries installed on the device.
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+FetchContent_Declare(mbedtls
+    GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
+    GIT_TAG v3.6.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(mbedtls)
+
+set(CRYPTO_BACKEND "mbedTLS" CACHE STRING "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(LIBSSH2_USE_PKGCONFIG OFF CACHE BOOL "" FORCE)
+set(LIBSSH2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+set(ENABLE_ZLIB_COMPRESSION OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(libssh2
+    GIT_REPOSITORY https://github.com/libssh2/libssh2.git
+    GIT_TAG libssh2-1.11.1
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(libssh2)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
 qt_standard_project_setup()
@@ -16,6 +48,7 @@ target_link_libraries(KodiGuiAndroid PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::Network
+    libssh2_static
 )
 
 set_target_properties(KodiGuiAndroid PROPERTIES
