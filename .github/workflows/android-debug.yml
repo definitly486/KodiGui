@@ -1,0 +1,145 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches:
+      - android-lite
+      - fix/vksport-live-query-normalization
+  pull_request:
+    branches:
+      - fix/vksport-live-query-normalization
+  workflow_dispatch:
+
+concurrency:
+  group: kodigui-android-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-debug:
+    name: Build KodiGui Android (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Qt for Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          target: android
+          arch: android_arm64_v8a
+          aqtversion: '==3.3.*'
+          cache: true
+
+      - name: Install Qt host tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqt-venv"
+          source "$RUNNER_TEMP/aqt-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install "aqtinstall==3.3.*"
+          # Locate androiddeployqt in the host Qt installation; aqt may use gcc_64
+          # as the on-disk directory even when the architecture is requested as linux_gcc_64.
+          aqt install-qt linux desktop 6.8.3 linux_gcc_64 --outputdir "$GITHUB_WORKSPACE/Qt"
+          DEPLOY_TOOL="$(find "$GITHUB_WORKSPACE/Qt/6.8.3" -type f -name androiddeployqt -perm -u+x -print -quit)"
+          if [ -z "$DEPLOY_TOOL" ]; then
+            echo "androiddeployqt was not found in the Qt host installation"
+            find "$GITHUB_WORKSPACE/Qt/6.8.3" -maxdepth 4 -type f -name 'androiddeployqt' -print
+            exit 1
+          fi
+          echo "QT_HOST_TOOLS=$(dirname "$DEPLOY_TOOL")" >> "$GITHUB_ENV"
+
+      - name: Configure Android Debug build
+        run: |
+          "$QT_ROOT_DIR/bin/qt-cmake" \
+            -S android-lite \
+            -B build-android \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+
+      - name: Compile
+        run: cmake --build build-android --parallel 2
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-android-lite-v1-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'android-lite/CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-android-lite-v1-
+
+      - name: Configure Maven Central mirror and Gradle retries
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/init.gradle" <<'EOF'
+          def centralMirrors = [
+              'https://maven-central.storage-download.googleapis.com/maven2',
+              'https://repo1.maven.org/maven2'
+          ]
+          allprojects {
+              buildscript.repositories {
+                  centralMirrors.each { mirror -> maven { url = uri(mirror) } }
+              }
+              repositories {
+                  centralMirrors.each { mirror -> maven { url = uri(mirror) } }
+              }
+          }
+          EOF
+          cat "$HOME/.gradle/init.gradle"
+
+      - name: Package Debug APK
+        run: |
+          attempt=1
+          until "$QT_HOST_TOOLS/androiddeployqt" \
+            --input build-android/android-KodiGuiAndroid-deployment-settings.json \
+            --output build-android/android-build \
+            --android-platform android-35 \
+            --jdk "$JAVA_HOME" \
+            --gradle; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "Android packaging failed after $attempt attempts"
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Gradle dependency download failed; retrying in ${delay}s (attempt $((attempt + 1))/3)"
+            sleep "$delay"
+            attempt=$((attempt + 1))
+          done
+          mkdir -p dist
+          find build-android -type f -name '*.apk' -print -exec cp {} dist/KodiGui-android-arm64-debug.apk \;
+          test -s dist/KodiGui-android-arm64-debug.apk
+          sha256sum dist/KodiGui-android-arm64-debug.apk > dist/SHA256SUMS
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KodiGui-android-arm64-debug
+          path: |
+            dist/KodiGui-android-arm64-debug.apk
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
