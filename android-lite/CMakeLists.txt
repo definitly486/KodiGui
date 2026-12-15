@@ -7,8 +7,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
 qt_standard_project_setup()
 
-qt_add_executable(KodiGuiAndroid
+qt_add_executable(KodiGuiAndroid MANUAL_FINALIZATION
     src/main.cpp
+)
+
+target_link_libraries(KodiGuiAndroid PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
 )
 
 set_target_properties(KodiGuiAndroid PROPERTIES
