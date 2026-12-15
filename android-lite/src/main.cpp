@@ -380,6 +380,7 @@ private:
         const QString host = sshHost_->text().trimmed();
         const QString user = sshUser_->text().trimmed();
         const QString password = sshPassword_->text();
+        const int port = sshPort_->value();
         const QString command = testConnection
             ? QStringLiteral("printf 'KODIGUI_SSH_OK\\n'")
             : sshCommand_->text().trimmed();
@@ -400,9 +401,8 @@ private:
 
         QPointer<KodiRemote> safeThis(this);
         QThread *worker = QThread::create([safeThis, host, user, password, command,
-                                           expectedFingerprint, fingerprintKey, testConnection] {
-            const SshResult result = executeSsh(host, safeThis ? safeThis->sshPort_->value() : 22,
-                                                user, password, expectedFingerprint, command);
+                                           expectedFingerprint, fingerprintKey, testConnection, port] {
+            const SshResult result = executeSsh(host, port, user, password, expectedFingerprint, command);
             if (!safeThis)
                 return;
             QMetaObject::invokeMethod(safeThis, [safeThis, result, fingerprintKey, testConnection] {
@@ -434,7 +434,7 @@ private:
                     return;
                 }
                 safeThis->sshOutput_->setPlainText(
-                    QStringLiteral("Fingerprint: %1\\nКод завершения: %2\\n\\n%3")
+                    QStringLiteral("Fingerprint: %1\nКод завершения: %2\n\n%3")
                         .arg(result.fingerprint).arg(result.exitCode).arg(result.output));
             }, Qt::QueuedConnection);
         });
