@@ -417,7 +417,7 @@ private:
                 safeThis->sshRunButton_->setEnabled(true);
                 if (result.needsTrust) {
                     const QString prompt = QStringLiteral(
-                        "Новый SSH host key для этого адреса:\\n\\n%1\\n\\n"
+                        "Новый SSH host key для этого адреса:\n\n%1\n\n"
                         "Сверьте fingerprint с администратором сервера. Доверять этому ключу?")
                         .arg(result.fingerprint);
                     if (QMessageBox::question(safeThis, QStringLiteral("Проверка SSH host key"), prompt)
