@@ -28,6 +28,7 @@
 #include <QDateTime>
 #include <QStringList>
 #include <QScrollArea>
+#include <QTabWidget>
 #include <QByteArray>
 #include <QFont>
 #include <QFrame>
@@ -253,6 +254,9 @@ private:
     QPushButton *sshTestButton_{};
     QPushButton *sshRunButton_{};
     bool sshBusy_ = false;
+    QLineEdit *kodidlpUrl_{};
+    QLineEdit *iptvUrl_{};
+    QTextEdit *urlInfo_{};
 
     void buildUi() {
         auto *root = new QWidget;
@@ -399,7 +403,95 @@ private:
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidget(root);
-        setCentralWidget(scroll);
+        auto *tabs = new QTabWidget;
+        tabs->addTab(scroll, QStringLiteral("Пульт"));
+
+        // URL tab mirrors the desktop KodiGui URL page: kodidlp + echoplaylist.
+        auto *urlPage = new QWidget;
+        auto *urlLayout = new QVBoxLayout(urlPage);
+        urlLayout->setContentsMargins(16, 16, 16, 16);
+        urlLayout->setSpacing(12);
+        auto *urlForm = new QFormLayout;
+        kodidlpUrl_ = new QLineEdit;
+        kodidlpUrl_->setPlaceholderText(QStringLiteral("Введите URL для KodiDL"));
+        iptvUrl_ = new QLineEdit;
+        iptvUrl_->setPlaceholderText(QStringLiteral("Введите URL плейлиста / IPTV"));
+        urlForm->addRow(QStringLiteral("kodidlp:"), kodidlpUrl_);
+        urlForm->addRow(QStringLiteral("echoplaylist:"), iptvUrl_);
+        urlLayout->addLayout(urlForm);
+
+        auto *kodidlpButtons = new QHBoxLayout;
+        auto *runKodidlp = new QPushButton(QStringLiteral("run"));
+        runKodidlp->setObjectName("primary");
+        auto *urlInfoButton = new QPushButton(QStringLiteral("info"));
+        auto *clearUrls = new QPushButton(QStringLiteral("clear url"));
+        kodidlpButtons->addWidget(runKodidlp);
+        kodidlpButtons->addWidget(urlInfoButton);
+        kodidlpButtons->addWidget(clearUrls);
+        urlLayout->addLayout(kodidlpButtons);
+
+        auto *iptvButtons = new QHBoxLayout;
+        auto *runIptv = new QPushButton(QStringLiteral("run"));
+        runIptv->setObjectName("primary");
+        iptvButtons->addWidget(runIptv);
+        iptvButtons->addStretch();
+        urlLayout->addLayout(iptvButtons);
+
+        urlInfo_ = new QTextEdit;
+        urlInfo_->setReadOnly(true);
+        urlInfo_->setMinimumHeight(120);
+        urlInfo_->setPlaceholderText(QStringLiteral("Здесь появится информация о URL и результате запуска"));
+        urlLayout->addWidget(urlInfo_, 1);
+
+        auto playUrl = [this](QLineEdit *edit) {
+            const QString url = edit->text().trimmed();
+            if (url.isEmpty()) {
+                setStatus(QStringLiteral("Введите URL"), "#ffbd69");
+                return;
+            }
+            const QUrl parsed(url);
+            if (!parsed.isValid() || (parsed.scheme() != QStringLiteral("http") &&
+                                      parsed.scheme() != QStringLiteral("https") &&
+                                      parsed.scheme() != QStringLiteral("rtsp") &&
+                                      parsed.scheme() != QStringLiteral("udp") &&
+                                      parsed.scheme() != QStringLiteral("rtmp"))) {
+                setStatus(QStringLiteral("Неверный URL или неподдерживаемая схема"), "#ff7777");
+                urlInfo_->setPlainText(QStringLiteral("Проверьте адрес: ") + url);
+                return;
+            }
+            urlInfo_->setPlainText(QStringLiteral("Отправка URL в Kodi…\n") + url);
+            call(QStringLiteral("Player.Open"),
+                 {{"item", QJsonObject{{"file", url}}}},
+                 [this, url](const QJsonObject &) {
+                    urlInfo_->setPlainText(QStringLiteral("Kodi принял URL:\n") + url);
+                 });
+        };
+        connect(runKodidlp, &QPushButton::clicked, this, [playUrl, this] {
+            playUrl(kodidlpUrl_);
+        });
+        connect(runIptv, &QPushButton::clicked, this, [playUrl, this] {
+            playUrl(iptvUrl_);
+        });
+        connect(urlInfoButton, &QPushButton::clicked, this, [this] {
+            const QString url = kodidlpUrl_->text().trimmed();
+            if (url.isEmpty()) {
+                urlInfo_->setPlainText(QStringLiteral("Поле kodidlp пустое."));
+                return;
+            }
+            const QUrl parsed(url);
+            urlInfo_->setPlainText(
+                QStringLiteral("URL: %1\nСхема: %2\nХост: %3\nПуть: %4\n\n"
+                               "Кнопка run передаёт этот адрес в Kodi через Player.Open.")
+                    .arg(url, parsed.scheme(), parsed.host(), parsed.path()));
+        });
+        connect(clearUrls, &QPushButton::clicked, this, [this] {
+            kodidlpUrl_->clear();
+            iptvUrl_->clear();
+            urlInfo_->clear();
+        });
+
+        tabs->addTab(urlPage, QStringLiteral("URL"));
+        setCentralWidget(tabs);
     }
 
     QString sshFingerprintKey() const {
