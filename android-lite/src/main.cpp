@@ -392,7 +392,11 @@ private:
         }
 
         QSettings settings(QStringLiteral("definitly486"), QStringLiteral("KodiGuiAndroid"));
-        settings.setValue("ssh/host", host);\n        settings.setValue("ssh/port", port);\n        settings.setValue("ssh/user", user);\n        settings.sync();\n        const QString fingerprintKey = sshFingerprintKey();
+        settings.setValue("ssh/host", host);
+        settings.setValue("ssh/port", port);
+        settings.setValue("ssh/user", user);
+        settings.sync();
+        const QString fingerprintKey = sshFingerprintKey();
         const QString expectedFingerprint = settings.value(fingerprintKey).toString();
         sshBusy_ = true;
         sshTestButton_->setEnabled(false);
@@ -511,7 +515,10 @@ private:
         s.setValue("host",host_->text().trimmed());
         s.setValue("port",port_->value());
         s.setValue("user",user_->text());
-        // Do not persist either Kodi or SSH passwords in an unencrypted settings file.\n        s.setValue("ssh/host",sshHost_->text().trimmed());\n        s.setValue("ssh/port",sshPort_->value());\n        s.setValue("ssh/user",sshUser_->text().trimmed());
+        // Do not persist either Kodi or SSH passwords in an unencrypted settings file.
+        s.setValue("ssh/host",sshHost_->text().trimmed());
+        s.setValue("ssh/port",sshPort_->value());
+        s.setValue("ssh/user",sshUser_->text().trimmed());
     }
 };
 
