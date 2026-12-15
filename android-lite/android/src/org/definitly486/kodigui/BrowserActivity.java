@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.SafeBrowsingResponse;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -205,6 +206,13 @@ public final class BrowserActivity extends Activity {
                     rebuildTabs();
                 }
             }
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                String text = message.message();
+                if (text != null && text.startsWith("KODIGUI_DRM:") && drmStatus != null) {
+                    drmStatus.setText("DRM: " + text.substring("KODIGUI_DRM:".length()));
+                }
+                return true;
+            }
         });
         webContainer.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -303,16 +311,14 @@ public final class BrowserActivity extends Activity {
         WebView web = currentWebView();
         if (web == null) return;
         drmStatus.setText("DRM: проверка…");
-        String js = "(function(){if(!navigator.requestMediaKeySystemAccess)return 'EME API недоступен';" +
-            "return navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{" +
-            "initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4; codecs=\"mp4a.40.2\"'}]," +
-            "videoCapabilities:[{contentType:'video/mp4; codecs=\"avc1.42E01E\"'}]}])" +
-            ".then(function(){return 'Widevine EME доступен в WebView';})" +
-            ".catch(function(e){return 'Widevine недоступен: '+e.name;});})()";
-        web.evaluateJavascript(js, value -> {
-            String result = value == null ? "unknown" : value.replace("\\"", """);
-            drmStatus.setText("DRM: " + result.replace(""", ""));
-        });
+        String js = "(function(){if(!navigator.requestMediaKeySystemAccess){" +
+            "console.log('KODIGUI_DRM: EME API недоступен');return;}" +
+            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{" +
+            "initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4; codecs=\\\"mp4a.40.2\\\"'}]," +
+            "videoCapabilities:[{contentType:'video/mp4; codecs=\\\"avc1.42E01E\\\"'}]}])" +
+            ".then(function(){console.log('KODIGUI_DRM: Widevine EME доступен');})" +
+            ".catch(function(e){console.log('KODIGUI_DRM: Widevine недоступен ('+e.name+')');});})()";
+        web.evaluateJavascript(js, null);
     }
 
     @Override public void onBackPressed() {
