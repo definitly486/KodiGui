@@ -28,7 +28,7 @@ jobs:
         run: |
           useradd --create-home builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          su builder -c "cd '$GITHUB_WORKSPACE' && makepkg --syncdeps --noconfirm"
+          su builder -c "cd '$GITHUB_WORKSPACE' && makepkg --noconfirm"
 
       - name: Upload Arch package
         uses: actions/upload-artifact@v4
