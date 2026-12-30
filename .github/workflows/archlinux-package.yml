@@ -1,0 +1,39 @@
+name: Arch Linux package
+
+on:
+  push:
+    branches:
+      - feature/archlinux-package
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build x86_64 package
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install build and runtime dependencies
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git qt6-base qt6-webengine libssh2 streamlink openssh python pkgconf
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build package with makepkg
+        run: |
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE' && makepkg --syncdeps --noconfirm"
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kodigui-archlinux-x86_64
+          path: "*.pkg.tar.zst"
+          if-no-files-found: error
+          retention-days: 30
