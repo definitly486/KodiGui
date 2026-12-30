@@ -19,7 +19,7 @@ optdepends=(
   'ffmpeg: media conversion and stream processing'
   'yt-dlp: additional streaming workflows'
 )
-source=("KodiGui::git+https://github.com/definitly486/KodiGui.git#commit=59769a1bad742c3b8b7995e8d7840404b8e00d7b")
+source=("KodiGui::git+https://github.com/definitly486/KodiGui.git#branch=feature/archlinux-package")
 sha256sums=('SKIP')
 
 build() {
@@ -38,8 +38,7 @@ package() {
   install -Dm755 libwidevinecdm/linux/libwidevinecdm.so \
     "$pkgdir/usr/lib/kodigui/libwidevinecdm/linux/libwidevinecdm.so"
 
-  # Scalable desktop icon.
-  install -Dm644 "$srcdir/../icons/kodigui.svg" \
+  install -Dm644 icons/kodigui.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/kodigui.svg"
 
   install -d "$pkgdir/usr/share/applications"
