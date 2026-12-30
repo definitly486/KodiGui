@@ -1,7 +1,7 @@
 # Maintainer: definitly486
 pkgname=kodigui
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Qt 6 desktop application for Kodi and streaming workflows, with bundled Widevine CDM"
 arch=('x86_64')
 url="https://github.com/definitly486/KodiGui"
@@ -38,7 +38,10 @@ package() {
   install -Dm755 libwidevinecdm/linux/libwidevinecdm.so \
     "$pkgdir/usr/lib/kodigui/libwidevinecdm/linux/libwidevinecdm.so"
 
-  install -Dm644 kodi.ico "$pkgdir/usr/share/pixmaps/kodigui.ico"
+  # Scalable desktop icon.
+  install -Dm644 "$srcdir/../icons/kodigui.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/kodigui.svg"
+
   install -d "$pkgdir/usr/share/applications"
   cat > "$pkgdir/usr/share/applications/kodigui.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -48,7 +51,7 @@ Name=KodiGui
 GenericName=Kodi Remote Control
 Comment=Control Kodi and manage streaming workflows
 Exec=kodigui
-Icon=/usr/share/pixmaps/kodigui.ico
+Icon=kodigui
 Terminal=false
 Categories=AudioVideo;Video;Player;
 StartupNotify=true
