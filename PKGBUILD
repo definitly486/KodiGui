@@ -39,8 +39,21 @@ package() {
     "$pkgdir/usr/lib/kodigui/libwidevinecdm/linux/libwidevinecdm.so"
 
   install -Dm644 kodi.ico "$pkgdir/usr/share/pixmaps/kodigui.ico"
-  install -Dm644 "$srcdir/KodiGui/kodigui.desktop" \
-    "$pkgdir/usr/share/applications/kodigui.desktop"
+  install -d "$pkgdir/usr/share/applications"
+  cat > "$pkgdir/usr/share/applications/kodigui.desktop" <<'DESKTOP'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=KodiGui
+GenericName=Kodi Remote Control
+Comment=Control Kodi and manage streaming workflows
+Exec=kodigui
+Icon=/usr/share/pixmaps/kodigui.ico
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupNotify=true
+StartupWMClass=kodigui
+DESKTOP
   install -Dm644 README.md "$pkgdir/usr/share/doc/kodigui/README.md"
   install -Dm644 match_now.py "$pkgdir/usr/lib/kodigui/match_now.py"
 
