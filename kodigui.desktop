@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=KodiGui
+GenericName=Kodi Remote Control
+Comment=Control Kodi and manage streaming workflows
+Exec=kodigui
+Icon=/usr/share/pixmaps/kodigui.ico
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupNotify=true
+StartupWMClass=kodigui
