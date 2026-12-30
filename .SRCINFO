@@ -1,0 +1,24 @@
+pkgbase = kodigui
+	pkgdesc = Qt 6 desktop application for Kodi and streaming workflows, with bundled Widevine CDM
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://github.com/definitly486/KodiGui
+	arch = x86_64
+	license = unknown
+	makedepends = git
+	makedepends = qt6-base
+	makedepends = qt6-webengine
+	makedepends = libssh2
+	makedepends = pkgconf
+	depends = qt6-base
+	depends = qt6-webengine
+	depends = libssh2
+	depends = streamlink
+	depends = openssh
+	depends = python
+	optdepends = ffmpeg: media conversion and stream processing
+	optdepends = yt-dlp: additional streaming workflows
+	source = KodiGui::git+https://github.com/definitly486/KodiGui.git#commit=59769a1bad742c3b8b7995e8d7840404b8e00d7b
+	sha256sums = SKIP
+
+pkgname = kodigui
